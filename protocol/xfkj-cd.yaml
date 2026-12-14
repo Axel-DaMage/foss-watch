@@ -1,0 +1,253 @@
+name: XFKJ / FitPro-family "0xCD" binary protocol
+status: static-analysis
+evidence: static
+source: >
+  JADX decompilation of Doufit Wear 1.0.5 (com.yue.smartwear.complex.android),
+  package xfkj.fitpro. Re-skinned FitPro companion app. Not yet verified on the
+  physical LJ737(D) device.
+notes: >
+  Primary control protocol for the target watch family. Distinct from the DT78
+  0xAB protocol (see dt78-nus.yaml) - different service UUID and framing.
+
+gatt:
+  scan_filter:
+    method: unfiltered scan, filtered in software
+    requires_manufacturer_company_id: "0x050B"
+    company_id_name: "Vibrissa Inc. (repurposed marker per SIG registry)"
+    also_requires: non-empty local device name
+  main_service: 6e401301-b5a3-f393-e0a9-e50e24dcca9d
+  write_characteristic: 6e400002-b5a3-f393-e0a9-e50e24dcca9d
+  notify_characteristic: 6e400003-b5a3-f393-e0a9-e50e24dcca9d
+  alipay_write_characteristic: 6e400005-b5a3-f393-e0a9-e50e24dcca9d
+  device_information:
+    service: "0000180a-0000-1000-8000-00805f9b34fb"
+    firmware_rev: "00002a26"
+    hardware_rev: "00002a27"
+    feature_flags: "00002a28"   # digit-string bitmask, 33+ positions
+    device_name: "00002a2a"
+  battery:
+    service: "0000180f-0000-1000-8000-00805f9b34fb"
+    level: "00002a19-0000-1000-8000-00805f9b34fb"
+  write_chunking:
+    note: app writes BLE payloads in 20-byte GATT chunks, ~100ms pacing, 5s timeout
+  platform_ota_markers:
+    telink: "00010203-0405-0607-0809-0a0b0c0d1912"
+    yichip_ly: "0000ffff-0000-1000-8000-00805f9b34fb"
+    phy_lp: "5833ff01-9b8b-5191-6142-22a4536ef123"
+    jieli: "0000ae00-0000-1000-8000-00805f9b34fb"
+    onmicro: "00001234-0000-1000-8000-00805f9b34fb"
+    realtek: "0000d0ff-3c17-d293-8e48-14fe2e4da212"
+
+frame:
+  head: 0xCD
+  layout: "CD | len(2,BE) | command(1) | 0x01 | key(1) | payload_len(2,BE) | payload"
+  length_field_semantics: "bytes after the 3-byte header = 5 + payload_len"
+  min_length: 8
+  no_checksum_in_envelope: true
+  ack_frame:
+    head: 0xDC
+    layout: "DC 00 05 <cmdGroup> 01 <totalLen16> 01"
+    last_byte: "1=ok, 0=fail"
+  short_form:
+    note: "some hand-built packets (getDeviceSetInfo, getIsBingding) use a shorter {CD 00 02 group key 01} form without the version/payload-len fields; semantics unconfirmed until live capture"
+  reassembly: receiver buffers notifications until bytes-after-offset-3 == declared length
+
+command_groups:
+  0x11: firmware_upgrade
+  0x12: setting (time, alarms, user info, toggles, notifications, weather, pay)
+  0x13: binding
+  0x14: strapped_equipment
+  0x15: sport/health data sync
+  0x16: reset_device
+  0x17: msg_push_switch
+  0x18: alarm_lists
+  0x19: other_set_info
+  0x1A: set_info_by_key (read back device info fields)
+  0x1B: test_mode
+  0x1C: device_control_app (watch->phone control events + phone responses)
+  0x1D: device_reset
+  0x1F: dial_update (watchface upload)
+  0x20: dial_read (dial status/info queries)
+  0x22: file_send
+  0x23: file_status
+  0x21: voice_memo_sh
+  0x24: voice_chat
+
+settings_keys:   # group 0x12
+  "0xFF": phone_type
+  "0xFE": heart_rate
+  "0xFD": shutdown
+  "0xF9": sleep_begin
+  "0x01": sync_time (packed bitfield, 4 bytes)
+  "0x02": alarms
+  "0x03": step_target
+  "0x04": "user_info (packed: gender/age/height/weight/unit)"
+  "0x05": long_sit_remind
+  "0x06": hand_side
+  "0x07": notification_push_enable_bitmask
+  "0x08": raise_to_wake
+  "0x09": bright_screen_timerange
+  "0x0A": is_pair (value 2 = pair)
+  "0x0B": find_me
+  "0x0C": remote_camera_toggle
+  "0x0D": heart_rate_switch
+  "0x0E": blood_pressure_switch
+  "0x0F": sleep_switch
+  "0x10": test_data_switch
+  "0x11": phone_call_push
+  "0x12": notification_message_push
+  "0x13": sync_contacts
+  "0x14": delete_contact
+  "0x15": language
+  "0x16": heart_auto
+  "0x17": unknown17
+  "0x18": measure
+  "0x19": enter_ota_mode   # DANGEROUS - do not send blindly
+  "0x1A": measure_ecg
+  "0x20": weather
+  "0x21": temp_unit
+  "0x22": target_sport_time
+  "0x23": target_stand_time
+  "0x24": measure2
+  "0x25": contract_sos
+  "0x26": "pay (alipay: type byte + utf8 string)"
+  "0x27": alipay_passthrough
+  "0x28": weather2
+
+set_info_by_key_subkeys:  # group 0x1A responses
+  "0x01": user_info
+  "0x02": step_target
+  "0x03": long_sit
+  "0x04": push_switches
+  "0x05": sleep_switch
+  "0x06": switch_set
+  "0x07": bright_screen
+  "0x08": heart_auto
+  "0x09": disturb_switch
+  "0x0A": classic_bt_mac       # triggers BR/EDR bond flow in stock app
+  "0x0C": classic_bt_name_code
+  "0x0D": contract_num
+  "0x0E": unknown_14
+  "0x0F": temp_unit
+  "0x10": hardware_info
+  "0x11": target_sport_time
+  "0x12": target_stand
+  "0x13": classic_bt_name
+  "0x14": product_info
+
+device_control_keys:  # group 0x1C - watch -> phone control events
+  1: find_phone
+  2: take_photo
+  3: open_camera
+  4: exit_camera
+  5: exit_heart_measure
+  6: exit_blood_measure
+  7: hang_up_call
+  8: exit_measure
+  9: answer_call
+  10: music_previous
+  11: music_play_pause
+  12: music_next
+  13: exit_spo2_measure
+  14: stop_find_phone
+  15: query_recent_sleep
+  16: request_timestamp   # phone replies with timestamp_response
+  17: alipay_passthrough_request
+  18: request_ble_disconnect
+
+notification_push:
+  command: 0x12
+  key: 0x12           # message push; 0x11 = phone call push
+  payload: "[app_icon_id(1), 0x00, 0x00] + UTF-8 'title: text [+ subtext]', ~300 char cap"
+  app_icon_ids:
+    1: sms
+    2: qq
+    3: wechat
+    4: facebook
+    5: twitter
+    6: skype
+    7: line
+    8: whatsapp
+    9: kakaotalk
+    10: snapchat
+    11: tiktok
+    16: instagram
+    17: linkedin
+    18: telegram
+    19: ok_ru
+    20: vk
+    21: ten_chat
+    23: facebook_messenger
+
+watchface_transfer:   # group 0x1F / 0x20
+  chunk_size_default: 200
+  chunk_size_reduced: 120     # when dial info config bit1 set
+  start:
+    command: 0x1F
+    key: 0x02
+    payload: "fontPos(1) | isCustom(1) | R,G,B replace color (usually FF FF FF) | [replacePicPos if pictureNums>0]"
+  data:
+    command: 0x1F
+    key: 0x01
+    payload: "seq(u16 BE, from 1) | chunk | sum16(seq||chunk) BE"
+  finish:
+    command: 0x1F
+    key: 0x03
+    payload: "fileLength(u32 BE) | sum32(file bytes) BE"
+  status_query:
+    command: 0x20
+    key: 0x01
+  status_response:
+    command: 0x20
+    key: 0x01
+    payload_first_4bytes: "BE int status: >=1000 -> (code-1000)=last acked seq; 2=success; 1=checksum fail; 3=battery low; 4=charging required; 5=out of memory"
+  dial_info:
+    command: 0x20
+    key: 0x02
+    payload_layout: "screenType(1)|grade(1)|w(u16BE)|h(u16BE)|mchLen+mchModel|mainLen+mainModel|config(1)|algorithm(1)|v1,v2,v3|custLen+customer|pictureNums|thumbPercent|thumbRoundAngle"
+    config_bits:
+      bit0: strip_bmp_header_and_flip_rows   # implies 16bpp RGB565 input
+      bit1: force_120_byte_chunks
+      bit5: thumbnail_supported (prepend thumbBin to payload)
+    algorithms:
+      1: "pic_bin || font_bin concat"
+      2: "YiZhaoWei: font_bin + wrapped 565 bin (header 16 01 | wLE | hLE | 00 00 0A 00)"
+      "3/4": "8-bit palette dial (pic only)"
+      5: "server-side LH conversion (opaque)"
+
+generic_file_send:  # group 0x22 / 0x23 - same flow as dial, 120-byte chunks
+  start: "0x22 key2: fileLen(u32BE) | sum32(file)"
+  data: "0x22 key1: seq(u16BE) | chunk | sum16(seq||chunk)"
+  finish: "0x22 key3: no payload"
+  status_query: "0x23 key1"
+  status_response: "0x23 key1, same status code semantics as dial"
+
+classic_bluetooth_flow:
+  trigger: "SetInfoByKey response sub-key 0x0A carries classic MAC"
+  behavior: "app bonds BR/EDR device for HFP/A2DP audio; Jieli devices get custom EDR sync"
+  note: "call audio and media audio on watch requires Windows/Android-level classic pairing, not GATT"
+
+music_control:
+  direction: watch_to_phone
+  command: 0x1C
+  keys:
+    10: previous_track
+    11: play_pause
+    12: next_track
+  phone_action: "MediaSession dispatch keycodes 85/87/88 + TransportControls fallback"
+
+ack_semantics:
+  phone_to_watch_ack: "0xDC frame, last byte 1=ok 0=fail; echoes received total length"
+  watch_replies: "0xCD data frames; app ACKs every received 0xCD frame back on write char"
+
+danger_zones:
+  - "group 0x11 firmware_upgrade / setting key 0x19 enter_ota_mode: do not send without recovery plan"
+  - "groups 0x16/0x1D reset: destructive"
+  - "group 0x1B test_mode: unknown effects"
+
+unknowns:
+  - short-form CD packets (CD 00 02 ...) length semantics
+  - ACK payload exact byte order beyond status byte
+  - algorithm 3/4 palette format, algorithm 5 (server-side LH) output format
+  - whether write-path needs explicit WRITE_NO_RESPONSE on some firmware
+  - actual platform of the LJ737(D) unit: any of Telink/Beken/PHY/Jieli/Realtek/OnMicro/Yichip

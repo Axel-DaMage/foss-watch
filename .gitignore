@@ -1,0 +1,60 @@
+# Secrets and personal device data — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.p12
+*.pfx
+secrets/
+secrets.*
+
+# Local-only research state, captures, firmware, APKs and reverse-engineering output
+artifacts/
+captures/
+local/
+local-docs/
+*.pcap
+*.pcapng
+*.btsnoop
+*.btsnoop.log
+*.hci.log
+*.snoop
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / REA caches
+node_modules/
+dist/
+.rea/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+.cxx/
+*.apk
+*.aab
+*.xapk
+*.apks
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Vendored reverse-engineering tools (download via scripts, never commit)
+tools/vendor/
+tools/bin/

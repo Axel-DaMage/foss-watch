@@ -1,0 +1,84 @@
+name: DT78 Nordic UART binary protocol family
+status: reference-only
+evidence: static-open-source
+source: https://github.com/fbiego/DT78-App-Android
+notes: >
+  This is a reference protocol from the MIT-licensed DT78 companion app. It is not yet
+  verified for the owner's LJ737(D)/LP747-family watch. It is useful as a comparison
+  baseline because many budget watches reuse Nordic UART framing and 0xAB-prefixed packets.
+service: 6e400001-b5a3-f393-e0a9-e50e24dcca9e
+write_characteristic: 6e400002-b5a3-f393-e0a9-e50e24dcca9e
+notify_characteristic: 6e400003-b5a3-f393-e0a9-e50e24dcca9e
+mtu: 500
+frame:
+  prefix: [0xAB, 0x00]
+  length_byte_index: 2
+  command_family_index: 4
+  command_index: 5
+commands:
+  find_watch:
+    hex: "AB0003FF7180"
+    risk: benign
+  battery_request:
+    hex: "AB0004FF918001"
+    risk: benign
+  end_call:
+    hex: "AB0005FF72800202"
+    risk: affects-active-call
+  heart_rate_start:
+    hex: "AB0004FF310A01"
+    risk: sensor-control
+  heart_rate_stop:
+    hex: "AB0004FF310A00"
+    risk: sensor-control
+  blood_pressure_start:
+    hex: "AB0004FF312201"
+    risk: sensor-control
+  blood_pressure_stop:
+    hex: "AB0004FF312200"
+    risk: sensor-control
+  spo2_start:
+    hex: "AB0004FF311201"
+    risk: sensor-control
+  spo2_stop:
+    hex: "AB0004FF311200"
+    risk: sensor-control
+  measure_start:
+    hex: "AB0004FF328001"
+    risk: sensor-control
+  measure_stop:
+    hex: "AB0004FF328000"
+    risk: sensor-control
+  camera_enable:
+    hex: "AB0004FF798001"
+    risk: feature-toggle
+  camera_disable:
+    hex: "AB0004FF798000"
+    risk: feature-toggle
+  raise_to_wake_enable:
+    hex: "AB0004FF778001"
+    risk: setting-write
+  raise_to_wake_disable:
+    hex: "AB0004FF778000"
+    risk: setting-write
+  hour_12_enable:
+    hex: "AB0004FF7C8001"
+    risk: setting-write
+  hour_12_disable:
+    hex: "AB0004FF7C8000"
+    risk: setting-write
+  reset_or_display_family:
+    hex: "AB0004FF238000"
+    risk: dangerous-or-unknown
+    note: Used for reset/display-off semantics in DT78 depending on device type. Do not probe blindly.
+events:
+  music_control:
+    evidence: static-open-source
+    frame_length: 7
+    command_family_byte_index: 4
+    command_family: 0x99
+    action_byte_index: 6
+    actions:
+      0x00: play_pause
+      0x01: previous
+      0x02: next

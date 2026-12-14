@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export REA_JADX_MCP_JAR="${REA_JADX_MCP_JAR:-$ROOT/tools/vendor/jadx-headless-mcp-0.8.0-all.jar}"
+exec npx -y rea-agents@latest "$@"

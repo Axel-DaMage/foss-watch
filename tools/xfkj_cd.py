@@ -1,0 +1,319 @@
+"""Clean-room helpers for the XFKJ/FitPro-style 0xCD BLE packet family.
+
+The constants in this module are factual interoperability data recovered by static
+analysis of companion-app behavior. They are hypotheses for a given physical watch
+until confirmed by a live capture or device experiment.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+HEAD = 0xCD
+ACK_HEAD = 0xDC
+VERSION = 0x01
+
+# Main GATT shape used by the Doufit/FitPro-family implementation.
+SERVICE_MAIN = "6e401301-b5a3-f393-e0a9-e50e24dcca9d"
+CHAR_WRITE = "6e400002-b5a3-f393-e0a9-e50e24dcca9d"
+CHAR_NOTIFY = "6e400003-b5a3-f393-e0a9-e50e24dcca9d"
+CHAR_ALIPAY_WRITE = "6e400005-b5a3-f393-e0a9-e50e24dcca9d"
+
+# Standard services used by the same companion implementation.
+SERVICE_DEVICE_INFORMATION = "0000180a-0000-1000-8000-00805f9b34fb"
+CHAR_FIRMWARE_REVISION = "00002a26-0000-1000-8000-00805f9b34fb"
+CHAR_HARDWARE_REVISION = "00002a27-0000-1000-8000-00805f9b34fb"
+CHAR_SOFTWARE_REVISION = "00002a28-0000-1000-8000-00805f9b34fb"
+SERVICE_BATTERY = "0000180f-0000-1000-8000-00805f9b34fb"
+CHAR_BATTERY_LEVEL = "00002a19-0000-1000-8000-00805f9b34fb"
+
+# Command groups (byte 3 in normal frames).
+GROUP_FIRMWARE_UPGRADE = 0x11
+GROUP_SETTING = 0x12
+GROUP_BINDING = 0x13
+GROUP_STRAPPED_EQUIPMENT = 0x14
+GROUP_SPORT = 0x15
+GROUP_RESET_DEVICE = 0x16
+GROUP_MSG_PUSH_SWITCH = 0x17
+GROUP_ALARM_LISTS = 0x18
+GROUP_OTHER_SET_INFO = 0x19
+GROUP_SET_INFO_BY_KEY = 0x1A
+GROUP_TEST_MODE = 0x1B
+GROUP_DEVICE_CONTROL_APP = 0x1C
+GROUP_DEVICE_RESET = 0x1D
+GROUP_DIAL_UPDATE = 0x1F
+GROUP_DIAL_READ = 0x20
+GROUP_FILE_SEND = 0x22
+GROUP_FILE_STATUS = 0x23
+GROUP_VOICE_CHAT = 0x24
+
+# Setting keys used by common benign/diagnostic commands.
+KEY_PHONE_TYPE = 0xFF
+KEY_HEART_RATE = 0xFE
+KEY_SYNC_TIME = 0x01
+KEY_IS_PAIR = 0x0A
+KEY_LANGUAGE = 0x15
+KEY_ENTER_OTA_MODE = 0x19
+KEY_NOTIFY_MESSAGE_PUSH = 0x12
+KEY_PHONE_CALL_PUSH = 0x11
+KEY_TIMESTAMP_RESPONSE = 0x10
+
+# Device-control keys observed in static analysis. These are normally sent by the
+# watch to the phone, but they are important when emulating either side.
+DEVICE_KEY_FIND_PHONE = 0x01
+DEVICE_KEY_TAKE_PHOTO = 0x02
+DEVICE_KEY_OPEN_CAMERA = 0x03
+DEVICE_KEY_EXIT_CAMERA = 0x04
+DEVICE_KEY_EXIT_HEART = 0x05
+DEVICE_KEY_EXIT_BLOOD = 0x06
+DEVICE_KEY_HANG_UP = 0x07
+DEVICE_KEY_EXIT_MEASURE = 0x08
+DEVICE_KEY_ANSWER_PHONE = 0x09
+DEVICE_KEY_MUSIC_PREVIOUS = 0x0A
+DEVICE_KEY_MUSIC_PLAY_PAUSE = 0x0B
+DEVICE_KEY_MUSIC_NEXT = 0x0C
+DEVICE_KEY_EXIT_SPO2 = 0x0D
+DEVICE_KEY_STOP_FIND_PHONE = 0x0E
+DEVICE_KEY_QUERY_RECENT_SLEEP = 0x0F
+DEVICE_KEY_GET_TIMESTAMP = 0x10
+DEVICE_KEY_GET_ALIPAY_PASS_THROUGH = 0x11
+DEVICE_KEY_REQUEST_DISCONNECT_BLE = 0x12
+
+
+@dataclass(frozen=True, slots=True)
+class XfkjCdPacket:
+    """One normal 0xCD command frame."""
+
+    command: int
+    key: int
+    payload: bytes = b""
+
+    def encode(self) -> bytes:
+        """Encode as CD len16 command 01 key payload_len16 payload."""
+        for field_name, value in (("command", self.command), ("key", self.key)):
+            if not 0 <= value <= 0xFF:
+                raise ValueError(f"{field_name} must fit in one byte")
+        if len(self.payload) > 0xFFFF:
+            raise ValueError("payload is too large for the two-byte length field")
+        length_after_header = 5 + len(self.payload)
+        return (
+            bytes(
+                [
+                    HEAD,
+                    (length_after_header >> 8) & 0xFF,
+                    length_after_header & 0xFF,
+                    self.command,
+                    VERSION,
+                    self.key,
+                    (len(self.payload) >> 8) & 0xFF,
+                    len(self.payload) & 0xFF,
+                ]
+            )
+            + self.payload
+        )
+
+    @classmethod
+    def decode(cls, frame: bytes) -> XfkjCdPacket:
+        """Decode one complete normal frame and validate all length fields."""
+        if len(frame) < 8:
+            raise ValueError("frame is shorter than the fixed 8-byte header")
+        if frame[0] != HEAD:
+            raise ValueError(f"expected 0x{HEAD:02x} frame head, got 0x{frame[0]:02x}")
+        declared_after_header = int.from_bytes(frame[1:3], "big")
+        if declared_after_header != len(frame) - 3:
+            raise ValueError(
+                "frame length mismatch: "
+                f"header declares {declared_after_header}, actual is {len(frame) - 3}"
+            )
+        if frame[4] != VERSION:
+            raise ValueError(f"unsupported protocol version byte 0x{frame[4]:02x}")
+        payload_length = int.from_bytes(frame[6:8], "big")
+        if payload_length != len(frame) - 8:
+            raise ValueError(
+                "payload length mismatch: "
+                f"header declares {payload_length}, actual is {len(frame) - 8}"
+            )
+        return cls(command=frame[3], key=frame[5], payload=frame[8:])
+
+
+def encode_command(command: int, key: int, payload: bytes = b"") -> bytes:
+    return XfkjCdPacket(command=command, key=key, payload=payload).encode()
+
+
+def encode_single_byte(command: int, key: int, value: int) -> bytes:
+    if not 0 <= value <= 0xFF:
+        raise ValueError("value must fit in one byte")
+    return encode_command(command, key, bytes([value]))
+
+
+def pair() -> bytes:
+    """Benign-looking initial pairing-state command used by the stock implementation."""
+    return encode_single_byte(GROUP_SETTING, KEY_IS_PAIR, 0x02)
+
+
+def phone_type_android() -> bytes:
+    return encode_command(GROUP_SETTING, KEY_PHONE_TYPE, b"\x01")
+
+
+def time_sync(moment: datetime | None = None) -> bytes:
+    """Build the packed XFKJ time-sync payload.
+
+    Packed integer layout: seconds bits 0-5, minute 6-11, hour 12-16,
+    day 17-21, month 22-25, and year-offset-from-2000 bits 26-31.
+    """
+    moment = moment or datetime.now()
+    packed = (
+        (moment.second & 0x3F)
+        | ((moment.minute & 0x3F) << 6)
+        | ((moment.hour & 0x1F) << 12)
+        | ((moment.day & 0x1F) << 17)
+        | ((moment.month & 0x0F) << 22)
+        | (((moment.year - 2000) & 0x3F) << 26)
+    )
+    return encode_command(GROUP_SETTING, KEY_SYNC_TIME, packed.to_bytes(4, "big"))
+
+
+def set_language(language_code: int) -> bytes:
+    return encode_single_byte(GROUP_SETTING, KEY_LANGUAGE, language_code)
+
+
+def get_info_by_key(key: int) -> bytes:
+    return encode_command(GROUP_SET_INFO_BY_KEY, key)
+
+
+def notification_push(text: str, app_id: int, *, max_chars: int = 300) -> bytes:
+    """Encode a notification push payload as [app_id, 0, 0] + UTF-8 text."""
+    if not 0 <= app_id <= 0xFF:
+        raise ValueError("app_id must fit in one byte")
+    body = bytes([app_id, 0, 0]) + text[:max_chars].encode("utf-8")
+    return encode_command(GROUP_SETTING, KEY_NOTIFY_MESSAGE_PUSH, body)
+
+
+def phone_call_push(payload: bytes) -> bytes:
+    return encode_command(GROUP_SETTING, KEY_PHONE_CALL_PUSH, payload)
+
+
+def timestamp_response(epoch_seconds: int | None = None, tz_offset_seconds: int = 0) -> bytes:
+    """Encode the response to the watch's timestamp request."""
+    if epoch_seconds is None:
+        epoch_seconds = int(datetime.now(tz=timezone.utc).timestamp())
+    payload = epoch_seconds.to_bytes(4, "big", signed=False) + tz_offset_seconds.to_bytes(
+        4, "big", signed=True
+    )
+    return encode_command(GROUP_DEVICE_CONTROL_APP, KEY_TIMESTAMP_RESPONSE, payload)
+
+
+def dial_clock_info_request() -> bytes:
+    return encode_command(GROUP_DIAL_READ, 0x02)
+
+
+def dial_update_start(flags: bytes, metadata: bytes, extra: bytes = b"") -> bytes:
+    if len(flags) != 2:
+        raise ValueError("dial update flags must contain exactly two bytes")
+    return encode_command(GROUP_DIAL_UPDATE, 0x02, flags + metadata + extra)
+
+
+def dial_update_chunk(chunk: bytes) -> bytes:
+    return encode_command(GROUP_DIAL_UPDATE, 0x01, chunk)
+
+
+def dial_update_finish(checksum_or_payload: bytes) -> bytes:
+    return encode_command(GROUP_DIAL_UPDATE, 0x03, checksum_or_payload)
+
+
+def enter_ota_mode() -> bytes:
+    """Dangerous command constructor retained for documentation/tests, not safe probing."""
+    return encode_command(GROUP_SETTING, KEY_ENTER_OTA_MODE)
+
+
+# Static app icon IDs used by the stock notification forwarder.
+NOTIFICATION_APP_IDS = {
+    "sms": 1,
+    "qq": 2,
+    "wechat": 3,
+    "facebook": 4,
+    "twitter": 5,
+    "skype": 6,
+    "line": 7,
+    "whatsapp": 8,
+    "kakaotalk": 9,
+    "snapchat": 10,
+    "tiktok": 11,
+    "instagram": 16,
+    "linkedin": 17,
+    "telegram": 18,
+    "ok_ru": 19,
+    "vk": 20,
+    "ten_chat": 21,
+    "facebook_messenger": 23,
+}
+
+
+def call_state_push(state: int, display_name_or_number: str = "") -> bytes:
+    """Encode a phone-call push payload: state byte, zero byte, UTF-8 text."""
+    if not 0 <= state <= 0xFF:
+        raise ValueError("state must fit in one byte")
+    return phone_call_push(bytes([state, 0]) + display_name_or_number.encode("utf-8"))
+
+
+def sum16(data: bytes) -> int:
+    """Additive 16-bit checksum used by the static dial/file transfer code."""
+    return sum(data) & 0xFFFF
+
+
+def sum32(data: bytes) -> int:
+    """Additive 32-bit file checksum used by the static finish/start payloads."""
+    return sum(data) & 0xFFFFFFFF
+
+
+def dial_chunk_frame(sequence: int, chunk: bytes) -> bytes:
+    """Encode a group-31 key-1 dial data frame.
+
+    Payload layout: sequence(u16 BE) + chunk + additive checksum(u16 BE), where
+    the checksum covers the sequence bytes and chunk bytes.
+    """
+    if not 0 <= sequence <= 0xFFFF:
+        raise ValueError("sequence must fit in two bytes")
+    body = sequence.to_bytes(2, "big") + chunk
+    return dial_update_chunk(body + sum16(body).to_bytes(2, "big"))
+
+
+def dial_finish_frame(file_data: bytes) -> bytes:
+    """Encode group-31 key-3 finish payload: length(u32 BE) + byte sum(u32 BE)."""
+    payload = len(file_data).to_bytes(4, "big") + sum32(file_data).to_bytes(4, "big")
+    return dial_update_finish(payload)
+
+
+def file_start_frame(file_data: bytes) -> bytes:
+    """Encode group-34 key-2 generic-file start payload."""
+    payload = len(file_data).to_bytes(4, "big") + sum32(file_data).to_bytes(4, "big")
+    return encode_command(GROUP_FILE_SEND, 0x02, payload)
+
+
+def file_chunk_frame(sequence: int, chunk: bytes) -> bytes:
+    """Encode group-34 key-1 generic-file data payload."""
+    if not 0 <= sequence <= 0xFFFF:
+        raise ValueError("sequence must fit in two bytes")
+    body = sequence.to_bytes(2, "big") + chunk
+    return encode_command(GROUP_FILE_SEND, 0x01, body + sum16(body).to_bytes(2, "big"))
+
+
+def file_finish_frame() -> bytes:
+    return encode_command(GROUP_FILE_SEND, 0x03)
+
+
+def parse_status_code(packet_or_frame: XfkjCdPacket | bytes) -> int:
+    """Parse the common dial/file status response code from a 0xCD frame/payload.
+
+    Returns a signed big-endian 32-bit integer from the first four payload bytes.
+    Status meanings are documented in protocol/xfkj-cd.yaml.
+    """
+    frame = (
+        packet_or_frame
+        if isinstance(packet_or_frame, XfkjCdPacket)
+        else XfkjCdPacket.decode(packet_or_frame)
+    )
+    if len(frame.payload) < 4:
+        raise ValueError("status payload must contain at least four bytes")
+    return int.from_bytes(frame.payload[:4], "big", signed=True)

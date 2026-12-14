@@ -1,0 +1,24 @@
+[project]
+name = "foss-watch-tools"
+version = "0.1.0"
+description = "Local research and BLE tooling for hackable budget smartwatches"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = [
+  "bleak==3.1.0",
+  "pyyaml==6.0.4",
+]
+
+[dependency-groups]
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
