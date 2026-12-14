@@ -159,9 +159,7 @@ async def scan_devices(args: argparse.Namespace) -> int:
             service_uuids=service_uuids,
             manufacturer_data=manufacturer_hex(advertisement.manufacturer_data or {}),
             tx_power=advertisement.tx_power,
-            signatures=classify_advertisement(
-                service_uuids, advertisement.manufacturer_data or {}
-            ),
+            signatures=classify_advertisement(service_uuids, advertisement.manufacturer_data or {}),
         )
 
     scanner = BleakScanner(detection_callback=detection_callback)
@@ -283,6 +281,93 @@ async def listen_notifications(args: argparse.Namespace) -> int:
     return 0
 
 
+FINGERPRINT_READS = {
+    "firmware_revision": "00002a26-0000-1000-8000-00805f9b34fb",
+    "hardware_revision": "00002a27-0000-1000-8000-00805f9b34fb",
+    "software_or_feature_flags": "00002a28-0000-1000-8000-00805f9b34fb",
+    "device_name": "00002a2a-0000-1000-8000-00805f9b34fb",
+    "manufacturer": "00002a29-0000-1000-8000-00805f9b34fb",
+    "model": "00002a24-0000-1000-8000-00805f9b34fb",
+    "battery_level": "00002a19-0000-1000-8000-00805f9b34fb",
+}
+
+PLATFORM_SERVICES = {
+    "00010203-0405-0607-0809-0a0b0c0d1912": "telink",
+    "0000ffff-0000-1000-8000-00805f9b34fb": "yichip",
+    "5833ff01-9b8b-5191-6142-22a4536ef123": "phy",
+    "0000ae00-0000-1000-8000-00805f9b34fb": "jieli",
+    "00001234-0000-1000-8000-00805f9b34fb": "onmicro",
+    "0000d0ff-3c17-d293-8e48-14fe2e4da212": "realtek-or-telink",
+}
+
+
+async def fingerprint_device(args: argparse.Namespace) -> int:
+    """Passive + read-only device fingerprint, saved redacted to artifacts/captures."""
+    report: dict[str, object] = {
+        "evidence": "live-read-only",
+        "connected": False,
+        "services": [],
+        "reads": {},
+        "platform_hints": [],
+        "has_xfkj_service": False,
+    }
+    async with BleakClient(args.address) as client:
+        report["connected"] = bool(client.is_connected)
+        mtu = getattr(client, "mtu_size", None)
+        if mtu:
+            report["mtu"] = mtu
+        for service in client.services:
+            svc_uuid = service.uuid.lower()
+            svc_entry = {
+                "uuid": svc_uuid,
+                "label": uuid_label(svc_uuid),
+                "characteristics": [
+                    {
+                        "uuid": char.uuid.lower(),
+                        "label": uuid_label(char.uuid.lower()),
+                        "properties": sorted(char.properties),
+                    }
+                    for char in service.characteristics
+                ],
+            }
+            report["services"].append(svc_entry)  # type: ignore[union-attr]
+            if svc_uuid in PLATFORM_SERVICES:
+                report["platform_hints"].append(  # type: ignore[union-attr]
+                    {"service": svc_uuid, "platform": PLATFORM_SERVICES[svc_uuid]}
+                )
+            if svc_uuid == xfkj_cd.SERVICE_MAIN:
+                report["has_xfkj_service"] = True
+        for label, uuid in FINGERPRINT_READS.items():
+            try:
+                value = await client.read_gatt_char(uuid)
+            except Exception:
+                continue
+            report["reads"][label] = {  # type: ignore[index]
+                "text": value.decode("utf-8", errors="replace").strip("\x00\ufffd "),
+                "hex": value.hex(" "),
+            }
+
+    captures = project_root() / "artifacts" / "captures"
+    captures.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_path = captures / f"fingerprint-{stamp}.json"
+    out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    print(f"connected: {report['connected']}")
+    print(f"xfkj-main-service: {report['has_xfkj_service']}")
+    if report["platform_hints"]:
+        for hint in report["platform_hints"]:  # type: ignore[union-attr]
+            print(f"platform-hint: {hint['platform']} ({hint['service']})")
+    else:
+        print("platform-hint: none detected from services")
+    for label, value in report["reads"].items():  # type: ignore[union-attr]
+        print(f"read {label}: {value['text']!r}")
+    print(f"services: {len(report['services'])}")
+    print(f"report saved (gitignored): {out_path.relative_to(project_root())}")
+    print("note: report contains no device address; review before sharing anyway")
+    return 0
+
+
 async def write_payload(args: argparse.Namespace) -> int:
     payload = parse_hex_payload(args.hex)
     characteristic = args.characteristic or PROFILES[args.profile]["write"]
@@ -359,6 +444,12 @@ def build_parser() -> argparse.ArgumentParser:
     listen.add_argument("--address")
     listen.add_argument("--duration", type=float, default=30.0)
     listen.set_defaults(func=listen_notifications, needs_address=True)
+
+    fingerprint = sub.add_parser(
+        "fingerprint", help="read-only fingerprint: services, DIS reads, platform hints"
+    )
+    fingerprint.add_argument("--address")
+    fingerprint.set_defaults(func=fingerprint_device, needs_address=True)
 
     encode = sub.add_parser("encode", help="print a known XFKJ packet as hex without writing it")
     encode.add_argument(
