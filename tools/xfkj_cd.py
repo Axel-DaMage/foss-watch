@@ -550,16 +550,31 @@ def sum32(data: bytes) -> int:
     return sum(data) & 0xFFFFFFFF
 
 
+def dial_start_frame(source_type: int = 0x04) -> bytes:
+    """Encode the group-31 key-2 dial-transfer start frame.
+
+    Payload layout confirmed from real captures (openwatch-LY736D project):
+    [source_type, 0x00, 0xFF, 0xFF, 0xFF]. Source types: 0x01 preset theme,
+    0x04 custom photo.
+    """
+    if not 0 <= source_type <= 0xFF:
+        raise ValueError("source_type must fit in one byte")
+    return encode_command(
+        GROUP_DIAL_UPDATE, 0x02, bytes([source_type, 0x00, 0xFF, 0xFF, 0xFF])
+    )
+
+
 def dial_chunk_frame(sequence: int, chunk: bytes) -> bytes:
     """Encode a group-31 key-1 dial data frame.
 
-    Payload layout: sequence(u16 BE) + chunk + additive checksum(u16 BE), where
-    the checksum covers the sequence bytes and chunk bytes.
+    Payload layout per real captures: sequence(u16 BE) + raw chunk bytes with
+    NO per-chunk checksum. Chunks carry 202 data bytes in the reference flow.
+    The earlier static-analysis guess of a trailing sum16 is superseded by the
+    capture evidence.
     """
     if not 0 <= sequence <= 0xFFFF:
         raise ValueError("sequence must fit in two bytes")
-    body = sequence.to_bytes(2, "big") + chunk
-    return dial_update_chunk(body + sum16(body).to_bytes(2, "big"))
+    return dial_update_chunk(sequence.to_bytes(2, "big") + chunk)
 
 
 def dial_finish_frame(file_data: bytes) -> bytes:

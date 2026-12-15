@@ -75,10 +75,16 @@ def test_dial_clock_info_request_is_readonly_control_frame():
     assert dial_clock_info_request().hex() == "cd00052001020000"
 
 
-def test_dial_chunk_contains_sequence_data_and_additive_checksum():
+def test_dial_chunk_is_sequence_plus_raw_data_no_checksum():
+    # capture-validated: chunk payloads carry no per-chunk checksum
     encoded = dial_chunk_frame(1, b"abc")
     packet = XfkjCdPacket.decode(encoded)
-    assert packet.payload.hex() == "00016162630127"
+    assert packet.payload.hex() == "0001616263"
+
+
+def test_dial_start_frame_matches_capture():
+    # custom photo source type 0x04, fixed 5-byte payload
+    assert xfkj_cd.dial_start_frame(0x04).hex() == "cd000a1f010200050400ffffff"
 
 
 def test_dial_finish_contains_file_length_and_sum32():
