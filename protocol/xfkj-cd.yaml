@@ -374,12 +374,27 @@ gadgetbridge_crossref:
     rx_sleep_data: "0x03"
     rx_sports_day_data: "0x0C"
     rx_heart_rate_data: "0x0E"
-  group_0x1c_incoming:
-    find_phone: "0x01"
-    camera_keys: "0x02/0x03/0x04"
-    media_back: "0x0A"
+  group_0x1c_incoming:        # watch->phone control events (vendor DeviceControlApp)
+    find_phone: "0x01"        # plus separate start/stop via keys below
+    camera_shutter: "0x02"    # take photo command
+    camera_enter: "0x03"      # watch requests opening camera activity
+    camera_exit: "0x04"
+    exit_hr_measure: "0x05/0x08"
+    exit_bp_measure: "0x06"
+    hangup_phone: "0x07"
+    answer_phone: "0x09"
+    media_back: "0x0A"        # previous track ("switch up")
     media_play_pause: "0x0B"
-    media_forward: "0x0C"
+    media_forward: "0x0C"     # next track ("switch down")
+    exit_spo2_measure: "0x0D"
+    stop_find_phone: "0x0E"
+    query_recent_sleep: "0x0F"  # phone replies with sleep result
+    request_timestamp: "0x10"   # phone replies group 0x1C key 0x10:
+                              # [epoch u32BE][tz_offset_seconds s32BE]
+  notes_0x1c: >
+    Music keys confirmed vendor-side (MusicControl.lastMusic/playOrPause/
+    nexMusic). No events observed live — the music menu may gate on the
+    classic-bond 'connected' state.
   stock_init_order:
     note: >
       From Gadgetbridge initializeDevice: pair(0x12/0x0A=02), setTime,
