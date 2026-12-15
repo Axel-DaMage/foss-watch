@@ -312,3 +312,38 @@ class TestActivityParsers:
     def test_day_totals_rejects_short(self):
         with pytest.raises(ValueError):
             xfkj_cd.parse_day_totals_payload(bytes(12))
+
+
+class TestPushSwitches:
+    def test_parse_11_slots(self):
+        payload = bytes([1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0])
+        states = xfkj_cd.parse_push_switches(payload)
+        assert states["call"] is True
+        assert states["wechat"] is False
+        assert states["whatsapp"] is True
+        assert "messenger" not in states
+        assert len(states) == 11
+
+    def test_parse_20_slots(self):
+        payload = bytes([0x01] * 19 + [0x00])
+        states = xfkj_cd.parse_push_switches(payload)
+        assert len(states) == 20
+        assert states["call"] is True
+        assert states["messenger"] is False
+
+    def test_parse_ignores_non_binary_values(self):
+        states = xfkj_cd.parse_push_switches(bytes([0x13, 0x01]))
+        assert states["call"] is False
+        assert states["sms"] is True
+
+    def test_write_default_11(self):
+        frame = xfkj_cd.enable_all_push_categories()
+        pkt = xfkj_cd.XfkjCdPacket.decode(frame)
+        assert pkt.command == xfkj_cd.GROUP_SETTING
+        assert pkt.key == 0x07
+        assert pkt.payload == bytes([1] * 11)
+
+    def test_write_custom_states(self):
+        states = bytes([1] * 20)
+        pkt = xfkj_cd.XfkjCdPacket.decode(xfkj_cd.enable_push_categories(states))
+        assert pkt.payload == states

@@ -241,9 +241,34 @@ def find_watch(enable: bool) -> bytes:
     return encode_single_byte(GROUP_SETTING, 0x0B, 0x01 if enable else 0x00)
 
 
+PUSH_SWITCH_SLOTS = [
+    "call", "sms", "wechat", "qq", "facebook", "twitter", "skype", "line",
+    "whatsapp", "kakaotalk", "instagram", "linkedin", "snapchat", "tiktok",
+    "telegram", "ok_ru", "vk", "tenchat", "viber", "messenger",
+]
+
+
+def enable_push_categories(states: bytes | None = None) -> bytes:
+    """Build the 0x12/0x07 per-app push-switch write.
+
+    The vendor app always sends the first 11 slots, then appends slots 12-20
+    only when the watch's 1A/04 readback reported enough bytes to support them.
+    With no readback available, send the 11-slot minimum (states=None).
+    """
+    return encode_command(GROUP_SETTING, 0x07, states if states is not None else bytes([1] * 11))
+
+
 def enable_all_push_categories() -> bytes:
-    """Enable the 11 notification categories confirmed on the LJ736 board."""
-    return encode_command(GROUP_SETTING, 0x07, bytes([1] * 11))
+    return enable_push_categories()
+
+
+def parse_push_switches(payload: bytes) -> dict[str, bool]:
+    """Parse a 1A/04 push-switch readback: one 0x00/0x01 byte per app slot."""
+    return {
+        slot: payload[i] == 0x01
+        for i, slot in enumerate(PUSH_SWITCH_SLOTS)
+        if i < len(payload)
+    }
 
 
 def set_step_goal(steps: int) -> bytes:

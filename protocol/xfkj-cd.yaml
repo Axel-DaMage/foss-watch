@@ -185,6 +185,34 @@ notification_push:
     21: ten_chat
     23: facebook_messenger
 
+push_switch_write:            # group 0x12 key 0x07 — per-app notification toggles
+  payload: "one 0x00/0x01 byte per app slot, watch reports capacity via 1A/04"
+  slot_order:                 # vendor SendData.getSetCallRemindValue order
+    0: call
+    1: sms
+    2: wechat
+    3: qq
+    4: facebook
+    5: twitter
+    6: skype
+    7: line
+    8: whatsapp
+    9: kakaotalk
+    10: instagram
+    11: linkedin
+    12: snapchat
+    13: tiktok
+    14: telegram
+    15: ok_ru
+    16: vk
+    17: tenchat
+    18: viber
+    19: messenger
+  notes: >
+    Vendor always writes the first 11 slots, then appends slots 12-20 only
+    when the 1A/04 readback length proves the watch supports them. After
+    factory reset switches may default OFF — verify with 1A/04 readback.
+
 watchface_transfer:   # group 0x1F / 0x20
   chunk_size_default: 200
   chunk_size_reduced: 120     # when dial info config bit1 set
