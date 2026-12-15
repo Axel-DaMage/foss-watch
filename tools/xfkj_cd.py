@@ -351,9 +351,25 @@ def display_on_lift(enabled: bool, start_minutes: int = 0, end_minutes: int = 0)
     )
 
 
+def watch_remind(
+    shock: bool = True,
+    bright: bool = True,
+    sleep: bool = True,
+    heart: bool = True,
+) -> bytes:
+    """Watch-remind toggles (key 0x08): [shock, bright, sleep, heart].
+
+    Vendor getSetWatchRemindValue — four independent switches for the
+    in-watch measurement/reminder feedback, not notification vibration.
+    """
+    return encode_command(
+        GROUP_SETTING, 0x08, bytes([shock, bright, sleep, heart])
+    )
+
+
 def device_vibrations(enabled: bool) -> bytes:
-    """Vibration toggles (key 0x08): four category bytes, all on or all off."""
-    return encode_command(GROUP_SETTING, 0x08, bytes([1 if enabled else 0] * 4))
+    """Deprecated alias kept for callers; maps to all-on/all-off watch remind."""
+    return watch_remind(enabled, enabled, enabled, enabled)
 
 
 def wear_location(on_right_wrist: bool) -> bytes:
