@@ -13,12 +13,14 @@ import asyncio
 import contextlib
 import json
 import os
+import subprocess
 import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
 from bleak import BleakClient, BleakScanner
+from bleak.exc import BleakError
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
@@ -56,7 +58,16 @@ UUID_LABELS = {
     "00010203-0405-0607-0809-0a0b0c0d1912": "telink-ota",
     "0000ffff-0000-1000-8000-00805f9b34fb": "yichip-ota",
     "5833ff01-9b8b-5191-6142-22a4536ef123": "phy-ota",
-    "0000ae00-0000-1000-8000-00805f9b34fb": "jieli-ota",
+    "0000ae00-0000-1000-8000-00805f9b34fb": "jieli-rcsp-ota",
+    "0000ae01-0000-1000-8000-00805f9b34fb": "jieli-rcsp-write",
+    "0000ae02-0000-1000-8000-00805f9b34fb": "jieli-rcsp-notify",
+    "0000fee7-0000-1000-8000-00805f9b34fb": "tencent-wechat",
+    "0000fec7-0000-1000-8000-00805f9b34fb": "tencent-write",
+    "0000fec8-0000-1000-8000-00805f9b34fb": "tencent-indicate",
+    "0000fec9-0000-1000-8000-00805f9b34fb": "tencent-read",
+    "00003802-0000-1000-8000-00805f9b34fb": "unknown-vendor-3802",
+    "00004a02-0000-1000-8000-00805f9b34fb": "unknown-vendor-4a02",
+    "6e400004-b5a3-f393-e0a9-e50e24dcca9d": "xfkj-aux-0004",
     "00001234-0000-1000-8000-00805f9b34fb": "onmicro-ota",
     "0000d0ff-3c17-d293-8e48-14fe2e4da212": "realtek-or-telink-version-service",
     "00006287-3c17-d293-8e48-14fe2e4da212": "realtek-dfu",
@@ -213,8 +224,78 @@ def iter_characteristics(client: BleakClient):
             yield service, characteristic
 
 
+def bluez_device_path(address: str, adapter: str = "hci0") -> str:
+    return f"/org/bluez/{adapter}/dev_{address.replace(':', '_').upper()}"
+
+
+def force_le_bearer(address: str) -> None:
+    """Force the LE bearer on dual-mode BR/EDR+BLE devices under BlueZ.
+
+    These watches share one public address across both transports and BlueZ
+    prefers classic, so a plain Connect never raises the LE link and GATT
+    discovery silently yields zero services. ConnectProfile aimed at a GATT
+    service UUID forces the LE bearer up. See
+    docs/research/2026-12-14-live-fingerprint.md.
+    """
+    subprocess.Popen(
+        [
+            "gdbus", "call", "--system", "--dest", "org.bluez",
+            "--object-path", bluez_device_path(address),
+            "--method", "org.bluez.Device1.ConnectProfile",
+            "0000180a-0000-1000-8000-00805f9b34fb",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+async def _connect_le_raw(address: str, timeout: float) -> BleakClient:
+    """Connect with the dual-mode LE workaround; caller owns disconnect.
+
+    Strategy: scan first so BlueZ (re)creates the device object, force the LE
+    bearer in parallel, connect, and retry once with the manual D-Bus path if
+    GATT discovery yields zero services.
+    """
+    device = await BleakScanner.find_device_by_address(address, timeout=min(timeout, 12.0))
+    force_le_bearer(address)
+    if device is not None:
+        client = BleakClient(device, timeout=timeout)
+    else:
+        manual = BLEDevice(address, None, {"path": bluez_device_path(address)})
+        client = BleakClient(manual, timeout=timeout)
+    try:
+        await client.connect()
+    except BleakError as exc:
+        raise BleakError(
+            f"cannot connect to {address}: device not visible to BlueZ. "
+            "Wake the watch screen and retry."
+        ) from exc
+    if len(list(client.services)) > 0:
+        return client
+    with contextlib.suppress(Exception):
+        await client.disconnect()
+    force_le_bearer(address)
+    await asyncio.sleep(0.8)
+    manual = BLEDevice(address, None, {"path": bluez_device_path(address)})
+    client = BleakClient(manual, timeout=timeout)
+    await client.connect()
+    return client
+
+
+@contextlib.asynccontextmanager
+async def connect_le(address: str, timeout: float = 25.0):
+    """Async context manager around the dual-mode-aware LE connect."""
+    client = await _connect_le_raw(address, timeout)
+    try:
+        yield client
+    finally:
+        with contextlib.suppress(Exception):
+            await client.disconnect()
+
+
+
 async def print_services(args: argparse.Namespace) -> int:
-    async with BleakClient(args.address) as client:
+    async with connect_le(args.address) as client:
         print(f"connected={client.is_connected} address=<supplied-locally>")
         try:
             mtu = getattr(client, "mtu_size", None)
@@ -263,7 +344,7 @@ async def listen_notifications(args: argparse.Namespace) -> int:
             suffix = " [candidate-xfkj-frame]"
         print(f"notify {characteristic.uuid}: {payload.hex(' ')}{suffix}")
 
-    async with BleakClient(args.address) as client:
+    async with connect_le(args.address) as client:
         subscribed = 0
         for _service, char in iter_characteristics(client):
             if "notify" in char.properties or "indicate" in char.properties:
@@ -311,7 +392,7 @@ async def fingerprint_device(args: argparse.Namespace) -> int:
         "platform_hints": [],
         "has_xfkj_service": False,
     }
-    async with BleakClient(args.address) as client:
+    async with connect_le(args.address) as client:
         report["connected"] = bool(client.is_connected)
         mtu = getattr(client, "mtu_size", None)
         if mtu:
@@ -381,7 +462,7 @@ async def write_payload(args: argparse.Namespace) -> int:
     def handler(characteristic: BleakGATTCharacteristic, data: bytearray) -> None:
         print(f"notify {characteristic.uuid}: {bytes(data).hex(' ')}")
 
-    async with BleakClient(args.address) as client:
+    async with connect_le(args.address) as client:
         if args.listen:
             for _service, char in iter_characteristics(client):
                 if "notify" in char.properties or "indicate" in char.properties:
