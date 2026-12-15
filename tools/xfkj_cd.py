@@ -742,10 +742,10 @@ class SleepSample:
 def parse_step_data_payload(payload: bytes) -> dict:
     """Decode a group-0x15 key-0x02 step-data payload.
 
-    Layout (cross-validated with Gadgetbridge handleStepData): bytes 0-7 are
-    stream header, bytes 8-9 the packed date, then 8-byte records each packing
-    a 5-minute interval: steps bits52+, duration bits48-51, distance bits32-47,
-    encoded_time(15min units) bits21-31, activity-kind bit19, calories bits0-18.
+    Layout (vendor BaseReceiveData.Sport case 2): bytes 8-9 packed date,
+    byte 10 unknown, byte 11 record count, then 8-byte records from byte 12:
+    steps bits52+, duration bits48-51, distance bits32-47,
+    encoded_time(15min units) bits21-31, mode bits19-20, calories bits0-18.
     """
     if len(payload) < 12:
         raise ValueError("step-data payload too short")
@@ -758,7 +758,7 @@ def parse_step_data_payload(payload: bytes) -> dict:
             StepSample(
                 steps=abs(data >> 52),
                 calories=data & 0x7FFFF,
-                activity_kind=(data >> 19) & 0x1,
+                activity_kind=(data >> 19) & 0x3,
                 duration_units=(data >> 48) & 0xF,
                 distance=(data >> 32) & 0xFFFF,
                 encoded_time=(data >> 21) & 0x7FF,
@@ -771,8 +771,9 @@ def parse_step_data_payload(payload: bytes) -> dict:
 def parse_sleep_data_payload(payload: bytes) -> dict:
     """Decode a group-0x15 key-0x03 sleep-data payload.
 
-    Layout: bytes 0-7 header, bytes 8-9 packed date, then 4-byte records of
-    15-minute intervals: encoded_time(minutes) bits16+, activity_kind bits0-7.
+    Layout (vendor Sport case 3): bytes 8-9 packed date, byte 10 unknown,
+    byte 11 record count, then 4-byte records: offset_minutes u16, unused u8,
+    sleep_type u8.
     """
     if len(payload) < 12:
         raise ValueError("sleep-data payload too short")
@@ -788,6 +789,29 @@ def parse_sleep_data_payload(payload: bytes) -> dict:
             )
         )
         pos += 4
+    return {"date": (year, month, day), "samples": samples}
+
+
+def parse_hr_history_payload(payload: bytes) -> dict:
+    """Decode a group-0x15 key-0x04 heart-rate history payload.
+
+    Layout (vendor Sport case 4): bytes 8-9 packed date, byte 10 unknown,
+    byte 11 record count, then 5-byte records: seconds_since_midnight u32BE,
+    heart_rate u8.
+    """
+    if len(payload) < 12:
+        raise ValueError("hr-history payload too short")
+    year, month, day = decode_packed_date(payload[8:10])
+    samples = []
+    pos = 12
+    while pos + 5 <= len(payload):
+        samples.append(
+            {
+                "seconds_of_day": int.from_bytes(payload[pos : pos + 4], "big"),
+                "heart_rate": payload[pos + 4],
+            }
+        )
+        pos += 5
     return {"date": (year, month, day), "samples": samples}
 
 

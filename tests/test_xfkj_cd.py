@@ -367,3 +367,14 @@ class TestPushSwitches:
     def test_build_ack_rejects_non_cd(self):
         with pytest.raises(ValueError):
             xfkj_cd.build_ack_for(b"\xdc\x00\x05\x12\x0a\x00\x09\x01")
+
+    def test_parse_hr_history(self):
+        # date packed 2025-12-14 at bytes 8-9, byte 10 pad, count at 11
+        date_packed = ((2025 - 2000) << 9) | (12 << 5) | 14
+        payload = bytes(8) + date_packed.to_bytes(2, "big") + b"\x00\x02"
+        payload += (3600).to_bytes(4, "big") + bytes([72])   # 01:00, hr 72
+        payload += (7200).to_bytes(4, "big") + bytes([80])   # 02:00, hr 80
+        result = xfkj_cd.parse_hr_history_payload(payload)
+        assert result["date"] == (2025, 12, 14)
+        assert result["samples"][0] == {"seconds_of_day": 3600, "heart_rate": 72}
+        assert result["samples"][1]["heart_rate"] == 80
