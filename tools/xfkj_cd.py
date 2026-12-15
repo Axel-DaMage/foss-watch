@@ -153,7 +153,7 @@ class XfkjDcAck:
     status: int
 
     @classmethod
-    def decode(cls, frame: bytes) -> "XfkjDcAck":
+    def decode(cls, frame: bytes) -> XfkjDcAck:
         if len(frame) != 8:
             raise ValueError(f"ack frames observed so far are 8 bytes, got {len(frame)}")
         if frame[0] != ACK_HEAD:
@@ -285,6 +285,156 @@ def set_language(language_code: int) -> bytes:
 
 def get_info_by_key(key: int) -> bytes:
     return encode_command(GROUP_SET_INFO_BY_KEY, key)
+
+
+def _schedule_payload(enabled: bool, start_minutes: int, end_minutes: int) -> bytes:
+    """Shared 5-byte schedule layout used by DND, sleep-times and raise-to-wake.
+
+    [enabled, start_hi, start_lo, end_hi, end_lo] with times as minutes since
+    midnight. Cross-validated against the Gadgetbridge FitPro implementation.
+    """
+    for name, value in (("start_minutes", start_minutes), ("end_minutes", end_minutes)):
+        if not 0 <= value < 24 * 60:
+            raise ValueError(f"{name} must be minutes since midnight")
+    return bytes(
+        [1 if enabled else 0]
+        + list(start_minutes.to_bytes(2, "big"))
+        + list(end_minutes.to_bytes(2, "big"))
+    )
+
+
+def dnd_schedule(enabled: bool, start_minutes: int = 0, end_minutes: int = 0) -> bytes:
+    """Do-not-disturb window (key 0x14). Passing enabled=False zeroes the window."""
+    return encode_command(
+        GROUP_SETTING, 0x14, _schedule_payload(enabled, start_minutes, end_minutes)
+    )
+
+
+def sleep_times(enabled: bool, start_minutes: int = 0, end_minutes: int = 0) -> bytes:
+    """Sleep-time window (key 0x0F), same layout as DND."""
+    return encode_command(
+        GROUP_SETTING, 0x0F, _schedule_payload(enabled, start_minutes, end_minutes)
+    )
+
+
+def display_on_lift(enabled: bool, start_minutes: int = 0, end_minutes: int = 0) -> bytes:
+    """Raise-to-wake window (key 0x09), same layout as DND."""
+    return encode_command(
+        GROUP_SETTING, 0x09, _schedule_payload(enabled, start_minutes, end_minutes)
+    )
+
+
+def device_vibrations(enabled: bool) -> bytes:
+    """Vibration toggles (key 0x08): four category bytes, all on or all off."""
+    return encode_command(GROUP_SETTING, 0x08, bytes([1 if enabled else 0] * 4))
+
+
+def wear_location(on_right_wrist: bool) -> bytes:
+    """Wrist location (key 0x06): stock app sends 0x00 left / 0x01 right."""
+    return encode_single_byte(GROUP_SETTING, 0x06, 1 if on_right_wrist else 0)
+
+
+def user_data(
+    *,
+    male: bool,
+    age: int,
+    height_cm: int,
+    weight_kg: int,
+    imperial: bool = False,
+) -> bytes:
+    """User profile (key 0x04) as a 4-byte packed bitfield.
+
+    Layout (big-endian u32): gender bit31, age bits24-30, height_cm bits15-23,
+    weight_kg bits5-14, unit bits0-4 (1 metric, 2 imperial). Bit layout
+    recovered from the Gadgetbridge FitPro implementation.
+    """
+    if not 0 <= age <= 0x7F:
+        raise ValueError("age must fit in 7 bits")
+    if not 0 <= height_cm <= 0x1FF:
+        raise ValueError("height_cm must fit in 9 bits")
+    if not 0 <= weight_kg <= 0x3FF:
+        raise ValueError("weight_kg must fit in 10 bits")
+    packed = (
+        ((1 if male else 0) << 31)
+        | (age << 24)
+        | (height_cm << 15)
+        | (weight_kg << 5)
+        | (2 if imperial else 1)
+    )
+    return encode_command(GROUP_SETTING, 0x04, packed.to_bytes(4, "big"))
+
+
+def alarm(moment: datetime, repetition: int = 0) -> bytes:
+    """One 5-byte packed alarm entry (key 0x02); concatenate up to 8 entries.
+
+    Layout (big-endian u40): repetition bits0-13 are split by a forced enable
+    bit11, minute bits14-19, hour 20-24, day 25-29, month 30-33, year-2000
+    bits34-39. Only enabled alarms are serialized; send a single 5-byte frame
+    per alarm slot the stock app manages.
+    """
+    if not 0 <= repetition <= 0x3FF:
+        raise ValueError("repetition bitmask must fit in 10 bits")
+    packed = (
+        repetition
+        | (1 << 11)
+        | ((moment.minute & 0x3F) << 14)
+        | ((moment.hour & 0x1F) << 20)
+        | ((moment.day & 0x1F) << 25)
+        | ((moment.month & 0x0F) << 30)
+        | (((moment.year - 2000) & 0x3F) << 34)
+    )
+    return encode_command(GROUP_SETTING, 0x02, packed.to_bytes(5, "big"))
+
+
+def weather(min_c: int, max_c: int, condition_code: int, unit_fahrenheit: bool = False) -> bytes:
+    """Current weather (key 0x20): [min, max, condition_code, unit] bytes."""
+    return encode_command(
+        GROUP_SETTING,
+        0x20,
+        bytes([min_c & 0xFF, max_c & 0xFF, condition_code & 0xFF, 1 if unit_fahrenheit else 0]),
+    )
+
+
+def auto_heart_rate(
+    enabled: bool,
+    sleep_tracking: bool,
+    interval_minutes: int,
+    start_minutes: int,
+    end_minutes: int,
+) -> bytes:
+    """Automatic heart-rate sampling (key 0x16): 8-byte schedule payload."""
+    if not 0 <= interval_minutes <= 0xFFFF:
+        raise ValueError("interval_minutes must fit in two bytes")
+    payload = (
+        bytes([1 if enabled else 0, 1 if sleep_tracking else 0])
+        + interval_minutes.to_bytes(2, "big")
+        + start_minutes.to_bytes(2, "big")
+        + end_minutes.to_bytes(2, "big")
+    )
+    return encode_command(GROUP_SETTING, 0x16, payload)
+
+
+def long_sit_reminder(
+    enabled: bool,
+    threshold_index: int = 4,
+    start_hour: int = 8,
+    end_hour: int = 16,
+) -> bytes:
+    """Sedentary reminder (key 0x05).
+
+    Enabled payload: [0, 1, 0, 0x96, threshold, start_h, end_h, 0x7F].
+    Disabled: fixed 8-byte constant recovered from the Gadgetbridge source.
+    """
+    if not enabled:
+        return encode_command(GROUP_SETTING, 0x05, bytes([0, 0, 0, 0x96, 4, 8, 0x16, 0x7F]))
+    for name, value in (("start_hour", start_hour), ("end_hour", end_hour)):
+        if not 0 <= value <= 23:
+            raise ValueError(f"{name} must be 0-23")
+    if not 0 <= threshold_index <= 0xFF:
+        raise ValueError("threshold_index must fit in one byte")
+    return encode_command(
+        GROUP_SETTING, 0x05, bytes([0, 1, 0, 0x96, threshold_index, start_hour, end_hour, 0x7F])
+    )
 
 
 def notification_push(text: str, app_id: int, *, max_chars: int = 300) -> bytes:

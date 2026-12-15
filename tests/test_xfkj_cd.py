@@ -142,3 +142,87 @@ class TestReassembler:
     def test_decode_any_routes_ack(self):
         result = xfkj_cd.decode_any(bytes.fromhex("dc0005120a000901"))
         assert isinstance(result, xfkj_cd.XfkjDcAck)
+
+
+class TestScheduleHelpers:
+    """Payload layouts cross-validated against Gadgetbridge FitProDeviceSupport."""
+
+    def test_dnd_schedule_layout(self):
+        pkt = XfkjCdPacket.decode(xfkj_cd.dnd_schedule(True, 22 * 60, 6 * 60))
+        assert (pkt.command, pkt.key) == (GROUP_SETTING, 0x14)
+        assert pkt.payload == bytes([1, 0x05, 0x28, 0x01, 0x68])  # 1320, 360
+
+    def test_dnd_off_zeroes_window(self):
+        pkt = XfkjCdPacket.decode(xfkj_cd.dnd_schedule(False))
+        assert pkt.payload == bytes(5)
+
+    def test_sleep_times_and_lift_share_layout(self):
+        s = XfkjCdPacket.decode(xfkj_cd.sleep_times(True, 60, 120))
+        lift = XfkjCdPacket.decode(xfkj_cd.display_on_lift(True, 60, 120))
+        assert s.key == 0x0F and lift.key == 0x09
+        assert s.payload == lift.payload == bytes([1, 0, 60, 0, 120])
+
+    def test_schedule_rejects_out_of_range(self):
+        with pytest.raises(ValueError):
+            xfkj_cd.dnd_schedule(True, 24 * 60, 0)
+
+
+class TestUserData:
+    def test_bitfield_packing(self):
+        # male, age 30, 175cm, 70kg, metric -> 0x9EAF8CA1
+        pkt = XfkjCdPacket.decode(xfkj_cd.user_data(male=True, age=30, height_cm=175, weight_kg=70))
+        assert pkt.key == 0x04
+        packed = int.from_bytes(pkt.payload, "big")
+        assert packed >> 31 == 1
+        assert (packed >> 24) & 0x7F == 30
+        assert (packed >> 15) & 0x1FF == 175
+        assert (packed >> 5) & 0x3FF == 70
+        assert packed & 0x1F == 1
+
+    def test_female_imperial(self):
+        pkt = XfkjCdPacket.decode(
+            xfkj_cd.user_data(male=False, age=25, height_cm=160, weight_kg=55, imperial=True)
+        )
+        packed = int.from_bytes(pkt.payload, "big")
+        assert packed >> 31 == 0
+        assert packed & 0x1F == 2
+
+
+class TestAlarm:
+    def test_five_byte_entry(self):
+        pkt = XfkjCdPacket.decode(xfkj_cd.alarm(datetime(2026, 12, 15, 7, 30), repetition=0x3E))
+        assert pkt.key == 0x02
+        assert len(pkt.payload) == 5
+        packed = int.from_bytes(pkt.payload, "big")
+        assert (packed >> 14) & 0x3F == 30
+        assert (packed >> 20) & 0x1F == 7
+        assert (packed >> 25) & 0x1F == 15
+        assert (packed >> 30) & 0x0F == 12
+        assert (packed >> 34) & 0x3F == 26
+        assert (packed >> 11) & 1 == 1
+        assert packed & 0x7FF == 0x3E  # repetition occupies bits0-10 below the enable bit11
+
+
+class TestOtherHelpers:
+    def test_weather_payload(self):
+        pkt = XfkjCdPacket.decode(xfkj_cd.weather(12, 21, 3))
+        assert (pkt.key, pkt.payload) == (0x20, bytes([12, 21, 3, 0]))
+
+    def test_auto_heart_rate_payload(self):
+        pkt = XfkjCdPacket.decode(xfkj_cd.auto_heart_rate(True, False, 60, 6 * 60, 23 * 60))
+        assert pkt.key == 0x16
+        assert pkt.payload.hex() == "0100003c01680564"
+
+    def test_long_sit_on_and_off(self):
+        on = XfkjCdPacket.decode(xfkj_cd.long_sit_reminder(True, 4, 8, 16))
+        assert on.payload.hex() == "000100960408107f"
+        off = XfkjCdPacket.decode(xfkj_cd.long_sit_reminder(False))
+        assert off.payload.hex() == "000000960408167f"
+
+    def test_vibrations(self):
+        assert XfkjCdPacket.decode(xfkj_cd.device_vibrations(True)).payload == bytes([1] * 4)
+        assert XfkjCdPacket.decode(xfkj_cd.device_vibrations(False)).payload == bytes(4)
+
+    def test_wear_location(self):
+        assert XfkjCdPacket.decode(xfkj_cd.wear_location(False)).payload == b"\x00"
+        assert XfkjCdPacket.decode(xfkj_cd.wear_location(True)).payload == b"\x01"

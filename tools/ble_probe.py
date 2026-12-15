@@ -20,10 +20,10 @@ from datetime import datetime
 from pathlib import Path
 
 from bleak import BleakClient, BleakScanner
-from bleak.exc import BleakError
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
+from bleak.exc import BleakError
 
 try:
     from tools import xfkj_cd
@@ -61,7 +61,7 @@ UUID_LABELS = {
     "0000ae00-0000-1000-8000-00805f9b34fb": "jieli-rcsp-ota",
     "0000ae01-0000-1000-8000-00805f9b34fb": "jieli-rcsp-write",
     "0000ae02-0000-1000-8000-00805f9b34fb": "jieli-rcsp-notify",
-    "0000fee7-0000-1000-8000-00805f9b34fb": "tencent-wechat",
+    "0000fee7-0000-1000-8000-00805f9b34fb": "tencent-wechat-style-pairing",
     "0000fec7-0000-1000-8000-00805f9b34fb": "tencent-write",
     "0000fec8-0000-1000-8000-00805f9b34fb": "tencent-indicate",
     "0000fec9-0000-1000-8000-00805f9b34fb": "tencent-read",
@@ -71,7 +71,6 @@ UUID_LABELS = {
     "00001234-0000-1000-8000-00805f9b34fb": "onmicro-ota",
     "0000d0ff-3c17-d293-8e48-14fe2e4da212": "realtek-or-telink-version-service",
     "00006287-3c17-d293-8e48-14fe2e4da212": "realtek-dfu",
-    "0000fee7-0000-1000-8000-00805f9b34fb": "tencent-style-pairing",
 }
 
 UUID_CHARACTERISTIC_LABELS = {
