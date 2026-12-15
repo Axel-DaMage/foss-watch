@@ -252,34 +252,58 @@ def force_le_bearer(address: str) -> None:
 async def _connect_le_raw(address: str, timeout: float) -> BleakClient:
     """Connect with the dual-mode LE workaround; caller owns disconnect.
 
-    Strategy: scan first so BlueZ (re)creates the device object, force the LE
-    bearer in parallel, connect, and retry once with the manual D-Bus path if
-    GATT discovery yields zero services.
+    These watches vanish from BlueZ seconds after scanning stops and reject
+    connect attempts unless the LE bearer is forced first via ConnectProfile.
+    Keep an active scanner running through the whole sequence so BlueZ never
+    evicts the device object mid-connect.
     """
-    device = await BleakScanner.find_device_by_address(address, timeout=min(timeout, 12.0))
-    force_le_bearer(address)
-    if device is not None:
-        client = BleakClient(device, timeout=timeout)
-    else:
+    found: dict[str, BLEDevice] = {}
+    seen = asyncio.Event()
+
+    def _on_detect(dev: BLEDevice, _adv) -> None:
+        if dev.address.upper() == address.upper():
+            found["device"] = dev
+            seen.set()
+
+    scanner = BleakScanner(detection_callback=_on_detect)
+    await scanner.start()
+    try:
+        try:
+            await asyncio.wait_for(seen.wait(), timeout=min(timeout, 12.0))
+        except TimeoutError as exc:
+            raise BleakError(
+                f"cannot connect to {address}: device not visible to BlueZ. "
+                "Wake the watch screen and retry."
+            ) from exc
+        # synchronous force: wait for ConnectProfile to raise the LE bearer
+        with contextlib.suppress(Exception):
+            subprocess.run(
+                [
+                    "gdbus", "call", "--system", "--dest", "org.bluez",
+                    "--object-path", bluez_device_path(address),
+                    "--method", "org.bluez.Device1.ConnectProfile",
+                    "0000180a-0000-1000-8000-00805f9b34fb",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            )
         manual = BLEDevice(address, None, {"path": bluez_device_path(address)})
         client = BleakClient(manual, timeout=timeout)
-    try:
-        await client.connect()
-    except BleakError as exc:
-        raise BleakError(
-            f"cannot connect to {address}: device not visible to BlueZ. "
-            "Wake the watch screen and retry."
-        ) from exc
-    if len(list(client.services)) > 0:
+        last_exc: Exception | None = None
+        for _attempt in range(4):
+            try:
+                await client.connect()
+                break
+            except Exception as exc:
+                last_exc = exc
+                await asyncio.sleep(1.2)
+        else:
+            raise BleakError(f"connect failed after retries: {last_exc}")
         return client
-    with contextlib.suppress(Exception):
-        await client.disconnect()
-    force_le_bearer(address)
-    await asyncio.sleep(0.8)
-    manual = BLEDevice(address, None, {"path": bluez_device_path(address)})
-    client = BleakClient(manual, timeout=timeout)
-    await client.connect()
-    return client
+    finally:
+        with contextlib.suppress(Exception):
+            await scanner.stop()
 
 
 @contextlib.asynccontextmanager

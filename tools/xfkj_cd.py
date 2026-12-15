@@ -152,6 +152,36 @@ def pair() -> bytes:
     return encode_single_byte(GROUP_SETTING, KEY_IS_PAIR, 0x02)
 
 
+def bind() -> bytes:
+    """Short-form first-time bind frame, sent only once after the initial pair.
+
+    Cross-validated against the openwatch-LY736D project (same LJ736 mainboard
+    family): resends soft-reset the watch UI to defaults, so only use it when
+    a first-time bind is intended.
+    """
+    return bytes([HEAD, 0x00, 0x02, GROUP_BINDING, VERSION])
+
+
+def find_watch(enable: bool) -> bytes:
+    return encode_single_byte(GROUP_SETTING, 0x0B, 0x01 if enable else 0x00)
+
+
+def enable_all_push_categories() -> bytes:
+    """Enable the 11 notification categories confirmed on the LJ736 board."""
+    return encode_command(GROUP_SETTING, 0x07, bytes([1] * 11))
+
+
+def set_step_goal(steps: int) -> bytes:
+    return encode_command(GROUP_SETTING, 0x03, steps.to_bytes(4, "big"))
+
+
+NOTIFICATION_ICONS = {
+    "sms": 1, "qq": 2, "wechat": 3, "facebook": 4, "twitter": 5,
+    "skype": 6, "line": 7, "whatsapp": 8, "kakaotalk": 9,
+    "instagram": 16, "linkedin": 17,
+}
+
+
 def phone_type_android() -> bytes:
     return encode_command(GROUP_SETTING, KEY_PHONE_TYPE, b"\x01")
 
