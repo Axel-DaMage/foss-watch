@@ -1,10 +1,12 @@
 name: XFKJ / FitPro-family "0xCD" binary protocol
-status: static-analysis
-evidence: static
+status: partially-live-validated
+evidence: mixed
 source: >
   JADX decompilation of Doufit Wear 1.0.5 (com.yue.smartwear.complex.android),
-  package xfkj.fitpro. Re-skinned FitPro companion app. Not yet verified on the
-  physical LJ737(D) device.
+  package xfkj.fitpro. Re-skinned FitPro companion app. Core framing, pair/bind,
+  time-sync, find-watch, dial-info, and info queries validated live on the
+  physical LJ737(D) on 2026-12-14 — see docs/research/2026-12-14-live-protocol-validation.md.
+  Items not yet observed live remain marked as static-derived.
 notes: >
   Primary control protocol for the target watch family. Distinct from the DT78
   0xAB protocol (see dt78-nus.yaml) - different service UUID and framing.
@@ -28,6 +30,10 @@ gatt:
   battery:
     service: "0000180f-0000-1000-8000-00805f9b34fb"
     level: "00002a19-0000-1000-8000-00805f9b34fb"
+  live_validated_responses:
+    ack_format: "DC len16BE cmd key 00 echo_len status (8 bytes; echo_len = total request frame length; status 0x01 = accepted)"
+    data_format: "CD-framed like requests; arrive fragmented in 20-byte notifications; ACK precedes data"
+    secondary_notify: "6e400004 present (notify/read/write-no-response), silent in all captures so far"
   write_chunking:
     note: app writes BLE payloads in 20-byte GATT chunks, ~100ms pacing, 5s timeout
   platform_ota_markers:

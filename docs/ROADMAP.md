@@ -5,17 +5,17 @@
 - [x] Public repository skeleton with privacy guardrails
 - [x] Local reverse-engineering toolchain: REA, jadx, apktool, Android platform tools
 - [x] Hash-verified Doufit Wear 1.0.5 reference artifact
-- [ ] Baseline BLE advertisement/service enumeration of the target watch
+- [x] Baseline BLE advertisement/service enumeration of the target watch — done 2026-12-14, see docs/research/2026-12-14-live-fingerprint.md
 - [ ] Android HCI snoop capture of normal Doufit Wear operations
-- [ ] Hardware identity confirmation: screen resolution, SoC, flash, sensors, buttons, NFC
+- [~] Hardware identity confirmation: SoC JieLi AC695N confirmed, screen 240×296 algo 2 confirmed, board LJ736_MB_V2.3, fw YZL3252/V26281 — flash/sensors/buttons/NFC still open
 
 ## Phase 1 — Protocol map and passive interoperability
 
-- [ ] GATT service/characteristic inventory for the exact target unit
-- [ ] Compare observed services with DT78/FitPro/Realtek/JieLi/Telink protocol families
-- [ ] Decode time sync, battery, notification, find-watch, health sync, music control
-- [ ] Packet encoder/decoder library with tests
-- [ ] Safe CLI actions: scan, enumerate, time sync, find watch, battery read
+- [x] GATT service/characteristic inventory — 7 services captured live
+- [x] Compared: XFKJ/FitPro UART + JieLi RCSP ae00 + Tencent fee7 + unknown 3802 — see live-protocol-validation
+- [~] Decoded live: time sync, battery (0x180F), find-watch (vibrates), dial/info queries — notification display gated, music control open (AVRCP hypothesis), health sync unexplored
+- [x] tools/xfkj_cd.py encoder/decoder + XfkjDcAck + Reassembler, 25 tests passing
+- [x] tools/ble_probe.py scan/services/listen/fingerprint/write with connect_le dual-mode workaround — validated live
 
 ## Phase 2 — Open Android companion MVP
 
