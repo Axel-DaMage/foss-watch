@@ -212,6 +212,23 @@ def decode_any(frame: bytes):
     return XfkjCdPacket.decode(frame)
 
 
+def build_ack_for(received_frame: bytes) -> bytes:
+    """Build the phone-side 0xDC ack for a watch-initiated 0xCD data frame.
+
+    Vendor SendData.getReturnAck emits `DC 00 05 <group> 01 <len u16BE> 01`
+    where len = plen+3 = the total length of the received frame. The watch
+    waits for this ack before continuing multi-packet transfers (history
+    sync, sports data) — the companion MUST reply with it or sync stalls.
+    """
+    if not received_frame or received_frame[0] != HEAD:
+        raise ValueError("can only ack received 0xCD data frames")
+    return (
+        bytes([ACK_HEAD, 0x00, 0x05, received_frame[3], 0x01])
+        + len(received_frame).to_bytes(2, "big")
+        + b"\x01"
+    )
+
+
 def encode_command(command: int, key: int, payload: bytes = b"") -> bytes:
     return XfkjCdPacket(command=command, key=key, payload=payload).encode()
 

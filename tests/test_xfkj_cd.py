@@ -357,3 +357,13 @@ class TestPushSwitches:
         pkt = xfkj_cd.XfkjCdPacket.decode(xfkj_cd.call_end_push())
         assert pkt.key == 0x11
         assert pkt.payload == b"\x00\x00"
+
+    def test_build_ack_for_received_frame(self):
+        # a 9-byte 0xCD frame (e.g. 1-byte payload response)
+        frame = xfkj_cd.encode_command(0x1A, 0x07, b"\x00")
+        ack = xfkj_cd.build_ack_for(frame)
+        assert ack == bytes([0xDC, 0x00, 0x05, 0x1A, 0x01, 0x00, 0x09, 0x01])
+
+    def test_build_ack_rejects_non_cd(self):
+        with pytest.raises(ValueError):
+            xfkj_cd.build_ack_for(b"\xdc\x00\x05\x12\x0a\x00\x09\x01")
