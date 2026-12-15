@@ -13,14 +13,22 @@ validated. BLE tooling runs from the PC; phone steps use stock features only.
 
 ## B. The decisive notification test (5 min)
 
-1. On the phone: pair the watch in **system Bluetooth settings** (watch awake,
-   QR pairing screen if needed). Classic audio pairing is legitimate here —
-   it is how the watch is meant to be used for calls/audio.
-2. Once paired: from the PC run
-   `uv run python tools/ble_probe.py listen` in one terminal, then push a
-   notification (script in /tmp/notif_test.py or ask me).
-3. If the notification pops with both links up → issue #1 confirmed as
-   classic-gate; the companion design already accounts for it.
+Vendor-verified choreography (stock app): after BLE init it queries `1A/0A`
+(watch MAC) and bonds the BR/EDR side of the SAME MAC ~3s later. To mimic:
+
+1. From the PC with bredr off: run the handshake including `get_info_by_key(0x0A)`.
+2. Immediately re-enable BR/EDR and `bluetoothctl pair <mac>` while the BLE
+   link is still up — the bond window may only be open then.
+   Alternative: pair from the **phone's** system Bluetooth settings (watch
+   awake, QR screen). That is the sanctioned path anyway.
+3. Once paired: `listen` + push a notification. If it pops with both links up
+   → issue #1 confirmed as classic-gate.
+4. NEW queries to run while connected: `get_info_by_key(0x04)` — the actual
+   push-switch readback tells us which notification slots the firmware
+   considers enabled (our 11-byte write may have been partial if the watch
+   supports 20 slots); `get_info_by_key(0x13)` — the classic BT name.
+5. Also retry a notification with the **watch screen OFF** — popup may only
+   fire as a wake event.
 
 ## C. Music validation (5 min, after B)
 
