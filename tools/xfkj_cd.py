@@ -277,8 +277,10 @@ def set_step_goal(steps: int) -> bytes:
 
 NOTIFICATION_ICONS = {
     "sms": 1, "qq": 2, "wechat": 3, "facebook": 4, "twitter": 5,
-    "skype": 6, "line": 7, "whatsapp": 8, "kakaotalk": 9,
-    "instagram": 16, "linkedin": 17,
+    "skype": 6, "line": 7, "whatsapp": 8, "kakaotalk": 9, "snapchat": 10,
+    "tiktok": 11, "instagram": 16, "linkedin": 17, "telegram": 18,
+    "ok_ru": 19, "vk": 20, "ten_chat": 21, "viber": 22,
+    "facebook_messenger": 23,
 }
 
 
@@ -508,26 +510,7 @@ def enter_ota_mode() -> bytes:
 
 
 # Static app icon IDs used by the stock notification forwarder.
-NOTIFICATION_APP_IDS = {
-    "sms": 1,
-    "qq": 2,
-    "wechat": 3,
-    "facebook": 4,
-    "twitter": 5,
-    "skype": 6,
-    "line": 7,
-    "whatsapp": 8,
-    "kakaotalk": 9,
-    "snapchat": 10,
-    "tiktok": 11,
-    "instagram": 16,
-    "linkedin": 17,
-    "telegram": 18,
-    "ok_ru": 19,
-    "vk": 20,
-    "ten_chat": 21,
-    "facebook_messenger": 23,
-}
+NOTIFICATION_APP_IDS = NOTIFICATION_ICONS
 
 
 def call_state_push(state: int, display_name_or_number: str = "") -> bytes:
