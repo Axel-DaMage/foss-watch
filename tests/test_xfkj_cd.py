@@ -248,3 +248,61 @@ class TestResponseParsers:
         assert info["width"] == 240
         assert info["height"] == 296
         assert info["strings"] == ["P36", "LJ736"]
+
+
+class TestActivityParsers:
+    def test_decode_packed_date(self):
+        # 2026-12-15: year-off 26 << 9 | 12 << 5 | 15 = 0x359 + ... compute directly
+        value = (26 << 9) | (12 << 5) | 15
+        assert xfkj_cd.decode_packed_date(value.to_bytes(2, "big")) == (2026, 12, 15)
+
+    def test_step_data_roundtrip_bit_layout(self):
+        # build one 8-byte record: steps=500, calories=30, kind=1, dur=3, dist=400, t=40
+        data = (
+            (500 << 52)
+            | (3 << 48)
+            | (400 << 32)
+            | (40 << 21)
+            | (1 << 19)
+            | 30
+        )
+        date = ((26 << 9) | (12 << 5) | 15).to_bytes(2, "big")
+        payload = bytes(8) + date + b"\x00\x00" + data.to_bytes(8, "big")
+        result = xfkj_cd.parse_step_data_payload(payload)
+        assert result["date"] == (2026, 12, 15)
+        assert len(result["samples"]) == 1
+        s = result["samples"][0]
+        assert s.steps == 500
+        assert s.calories == 30
+        assert s.activity_kind == 1
+        assert s.duration_units == 3
+        assert s.distance == 400
+        assert s.encoded_time == 40
+        # 40 x 15min = 600min = 10h -> 36000s
+        assert s.seconds_of_day == 36000
+
+    def test_sleep_data_bit_layout(self):
+        # one 4-byte record: encoded_time(min)=720 (noon), kind=5
+        data = (720 << 16) | 5
+        date = ((26 << 9) | (1 << 5) | 2).to_bytes(2, "big")
+        payload = bytes(8) + date + b"\x00\x00" + data.to_bytes(4, "big")
+        result = xfkj_cd.parse_sleep_data_payload(payload)
+        assert result["date"] == (2026, 1, 2)
+        s = result["samples"][0]
+        assert s.encoded_time == 720
+        assert s.activity_kind == 5
+        assert s.seconds_of_day == 43200
+
+    def test_day_totals_parse(self):
+        payload = (
+            bytes(10)
+            + (12345).to_bytes(4, "big")
+            + (6789).to_bytes(4, "big")
+            + (321).to_bytes(2, "big")
+        )
+        totals = xfkj_cd.parse_day_totals_payload(payload)
+        assert totals == {"steps": 12345, "distance": 6789, "calories": 321}
+
+    def test_day_totals_rejects_short(self):
+        with pytest.raises(ValueError):
+            xfkj_cd.parse_day_totals_payload(bytes(12))

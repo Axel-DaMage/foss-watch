@@ -567,9 +567,9 @@ class ScheduleState:
     end_minutes: int
 
     @classmethod
-    def decode(cls, payload: bytes) -> "ScheduleState":
+    def decode(cls, payload: bytes) -> ScheduleState:
         if len(payload) != 5:
-            raise ValueError(f"schedule payloads are 5 bytes, got {len(payload)}")
+            raise ValueError(f"schedule payload is 5 bytes, got {len(payload)}")
         return cls(
             enabled=payload[0] != 0,
             start_minutes=int.from_bytes(payload[1:3], "big"),
@@ -577,7 +577,9 @@ class ScheduleState:
         )
 
     def window_hhmm(self) -> str:
-        return f"{self.start_minutes // 60:02d}:{self.start_minutes % 60:02d}-{self.end_minutes // 60:02d}:{self.end_minutes % 60:02d}"
+        start = f"{self.start_minutes // 60:02d}:{self.start_minutes % 60:02d}"
+        end = f"{self.end_minutes // 60:02d}:{self.end_minutes % 60:02d}"
+        return f"{start}-{end}"
 
 
 def parse_dial_info(payload: bytes) -> dict:
@@ -604,6 +606,121 @@ def parse_dial_info(payload: bytes) -> dict:
         "strings": strings,
         "tail": payload[pos:].hex(),
         "raw": payload.hex(),
+    }
+
+
+def decode_packed_date(payload: bytes) -> tuple[int, int, int]:
+    """Decode the 2-byte packed date found at the start of activity payloads.
+
+    Bits: day 0-4, month 5-8, year-offset-from-2000 bits 9-15.
+    Returns (year, month, day).
+    """
+    if len(payload) < 2:
+        raise ValueError("packed date needs two bytes")
+    value = int.from_bytes(payload[:2], "big")
+    day = value & 0x1F
+    month = (value >> 5) & 0x0F
+    year = (value >> 9) + 2000
+    return (year, month, day)
+
+
+@dataclass(frozen=True, slots=True)
+class StepSample:
+    """One 5-minute activity interval decoded from a step-data stream."""
+
+    steps: int
+    calories: int
+    activity_kind: int
+    duration_units: int
+    distance: int
+    encoded_time: int
+
+    @property
+    def seconds_of_day(self) -> int:
+        # encoded_time counts 15-minute units since midnight.
+        total_minutes = self.encoded_time * 15
+        return (total_minutes // 60) * 3600 + (total_minutes % 60) * 60
+
+
+@dataclass(frozen=True, slots=True)
+class SleepSample:
+    """One 15-minute sleep interval decoded from a sleep-data stream."""
+
+    activity_kind: int
+    encoded_time: int
+
+    @property
+    def seconds_of_day(self) -> int:
+        # encoded_time counts minutes since midnight.
+        return (self.encoded_time // 60) * 3600 + (self.encoded_time % 60) * 60
+
+
+def parse_step_data_payload(payload: bytes) -> dict:
+    """Decode a group-0x15 key-0x02 step-data payload.
+
+    Layout (cross-validated with Gadgetbridge handleStepData): bytes 0-7 are
+    stream header, bytes 8-9 the packed date, then 8-byte records each packing
+    a 5-minute interval: steps bits52+, duration bits48-51, distance bits32-47,
+    encoded_time(15min units) bits21-31, activity-kind bit19, calories bits0-18.
+    """
+    if len(payload) < 12:
+        raise ValueError("step-data payload too short")
+    year, month, day = decode_packed_date(payload[8:10])
+    samples = []
+    pos = 12
+    while pos + 8 <= len(payload):
+        data = int.from_bytes(payload[pos : pos + 8], "big")
+        samples.append(
+            StepSample(
+                steps=abs(data >> 52),
+                calories=data & 0x7FFFF,
+                activity_kind=(data >> 19) & 0x1,
+                duration_units=(data >> 48) & 0xF,
+                distance=(data >> 32) & 0xFFFF,
+                encoded_time=(data >> 21) & 0x7FF,
+            )
+        )
+        pos += 8
+    return {"date": (year, month, day), "samples": samples}
+
+
+def parse_sleep_data_payload(payload: bytes) -> dict:
+    """Decode a group-0x15 key-0x03 sleep-data payload.
+
+    Layout: bytes 0-7 header, bytes 8-9 packed date, then 4-byte records of
+    15-minute intervals: encoded_time(minutes) bits16+, activity_kind bits0-7.
+    """
+    if len(payload) < 12:
+        raise ValueError("sleep-data payload too short")
+    year, month, day = decode_packed_date(payload[8:10])
+    samples = []
+    pos = 12
+    while pos + 4 <= len(payload):
+        data = int.from_bytes(payload[pos : pos + 4], "big")
+        samples.append(
+            SleepSample(
+                activity_kind=data & 0xFF,
+                encoded_time=(data >> 16) & 0xFFFF,
+            )
+        )
+        pos += 4
+    return {"date": (year, month, day), "samples": samples}
+
+
+def parse_day_totals_payload(payload: bytes) -> dict:
+    """Decode a group-0x15 key-0x0C day-summary payload.
+
+    Layout: bytes 10-13 steps u32BE, bytes 14-17 distance u32BE, bytes 18-19
+    calories u16BE (Gadgetbridge reads exactly two bytes at offset 18).
+    Note: a live factory-reset watch answered with a 12-byte all-zero payload,
+    which appears to be an empty-day marker rather than the full record.
+    """
+    if len(payload) < 20:
+        raise ValueError("day-totals payload too short")
+    return {
+        "steps": int.from_bytes(payload[10:14], "big"),
+        "distance": int.from_bytes(payload[14:18], "big"),
+        "calories": int.from_bytes(payload[18:20], "big"),
     }
 
 
