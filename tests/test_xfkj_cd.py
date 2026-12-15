@@ -2,6 +2,7 @@ from datetime import datetime
 
 import pytest
 
+from tools import xfkj_cd
 from tools.xfkj_cd import (
     GROUP_DEVICE_CONTROL_APP,
     GROUP_SETTING,
@@ -97,3 +98,47 @@ def test_file_transfer_frames():
 def test_parse_status_code_from_frame_payload():
     packet = XfkjCdPacket(command=0x20, key=0x01, payload=(1002).to_bytes(4, "big"))
     assert parse_status_code(packet.encode()) == 1002
+
+
+class TestDcAckDecode:
+    def test_decode_live_pair_ack(self):
+        # captured live on LJ737(D) 2026-12-14: ACK for pair()
+        ack = xfkj_cd.XfkjDcAck.decode(bytes.fromhex("dc0005120a000901"))
+        assert ack.command == 0x12
+        assert ack.key == 0x0A
+        assert ack.echo_length == 9  # total length of the pair() request frame
+        assert ack.status == 1
+
+    def test_decode_rejects_cd_frame(self):
+        with pytest.raises(ValueError):
+            xfkj_cd.XfkjDcAck.decode(bytes.fromhex("cd000612010a000102"))
+
+    def test_echo_length_matches_request_size(self):
+        # pair() is 9 bytes total; echo_length was 9 in the live capture
+        assert len(xfkj_cd.pair()) == 9
+
+
+class TestReassembler:
+    def test_two_fragment_dial_info(self):
+        # live capture: dial-info response split across two notifications
+        r = xfkj_cd.Reassembler()
+        assert r.feed(bytes.fromhex("cd001e2001020019000000f0012803503336054c")) is None
+        frame = r.feed(bytes.fromhex("4a3733360002fffe0100000000"))
+        assert frame is not None
+        pkt = xfkj_cd.XfkjCdPacket.decode(frame)
+        assert pkt.command == 0x20
+        assert pkt.key == 0x02
+        assert int.from_bytes(pkt.payload[2:4], "big") == 240
+        assert int.from_bytes(pkt.payload[4:6], "big") == 296
+
+    def test_single_notification_frame_passes_through(self):
+        r = xfkj_cd.Reassembler()
+        frame = r.feed(bytes.fromhex("cd000b1a010a0006f8f2cee616a8"))
+        assert frame is not None
+        pkt = xfkj_cd.XfkjCdPacket.decode(frame)
+        assert pkt.command == 0x1A
+        assert pkt.key == 0x0A
+
+    def test_decode_any_routes_ack(self):
+        result = xfkj_cd.decode_any(bytes.fromhex("dc0005120a000901"))
+        assert isinstance(result, xfkj_cd.XfkjDcAck)

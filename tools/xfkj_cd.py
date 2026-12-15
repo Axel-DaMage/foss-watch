@@ -137,6 +137,81 @@ class XfkjCdPacket:
         return cls(command=frame[3], key=frame[5], payload=frame[8:])
 
 
+@dataclass
+class XfkjDcAck:
+    """One 0xDC acknowledge frame as observed live on the LJ737(D).
+
+    Live captures show the shape: DC len16BE command key echo_len status
+    where len16BE counts the bytes after itself (always 5 in practice),
+    echo_len equals the total byte length of the request frame being
+    acknowledged, and status 0x01 accompanies accepted commands.
+    """
+
+    command: int
+    key: int
+    echo_length: int
+    status: int
+
+    @classmethod
+    def decode(cls, frame: bytes) -> "XfkjDcAck":
+        if len(frame) != 8:
+            raise ValueError(f"ack frames observed so far are 8 bytes, got {len(frame)}")
+        if frame[0] != ACK_HEAD:
+            raise ValueError(f"expected 0x{ACK_HEAD:02x} ack head, got 0x{frame[0]:02x}")
+        declared = int.from_bytes(frame[1:3], "big")
+        if declared != len(frame) - 3:
+            raise ValueError(f"ack length mismatch: declares {declared}, actual {len(frame) - 3}")
+        if frame[3 + 2] != 0x00:
+            raise ValueError(f"unexpected ack separator byte 0x{frame[5]:02x}")
+        return cls(
+            command=frame[3],
+            key=frame[4],
+            echo_length=frame[6],
+            status=frame[7],
+        )
+
+
+class Reassembler:
+    """Glue for watch→phone frames split across 20-byte BLE notifications.
+
+    Feed every notification payload; returns a complete frame bytes object
+    when the declared length is satisfied. Handles both 0xCD data frames and
+    ignores unrelated short notifications like 0xDC acks (which fit in one).
+    """
+
+    def __init__(self) -> None:
+        self._buf = bytearray()
+
+    def feed(self, data: bytes) -> bytes | None:
+        if not data:
+            return None
+        if data[0] in (HEAD, ACK_HEAD) and not self._buf:
+            self._buf = bytearray(data)
+        elif self._buf:
+            self._buf += data
+        else:
+            return None
+        if len(self._buf) < 3:
+            return None
+        declared = int.from_bytes(self._buf[1:3], "big") + 3
+        if len(self._buf) >= declared:
+            frame = bytes(self._buf[:declared])
+            rest = self._buf[declared:]
+            self._buf = bytearray(rest)
+            return frame
+        return None
+
+    def reset(self) -> None:
+        self._buf = bytearray()
+
+
+def decode_any(frame: bytes):
+    """Decode a complete frame as either a 0xCD packet or a 0xDC ack."""
+    if frame and frame[0] == ACK_HEAD:
+        return XfkjDcAck.decode(frame)
+    return XfkjCdPacket.decode(frame)
+
+
 def encode_command(command: int, key: int, payload: bytes = b"") -> bytes:
     return XfkjCdPacket(command=command, key=key, payload=payload).encode()
 
