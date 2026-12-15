@@ -180,3 +180,14 @@ some external trigger.
   holds (or recently held) an LE link, or outside a pairing window.
 - A transient `0000e7fe` UUID appeared in BlueZ's merged device object after
   the failed pair — artifact of SDP merging, NOT a real LE service.
+
+## Watchface pipeline — implemented offline
+
+Ported the capture-validated conversion from openwatch-LY736D into
+`tools/watchface.py` (Python, 9 new tests). Key corrections vs. the static
+analysis: dial chunks carry NO per-chunk checksum (only the final whole-file
+sum32 in FINISH), START payload is `[source_type, 00, ff, ff, ff]` (0x04 custom
+photo), and chunks carry 202 data bytes. The font binary is the only missing
+asset — extraction guide in docs/guides/watchface-font-extraction.md.
+openwatch-LY736D warns of an unresolved black-render edge case needing one
+more live-capture comparison.
