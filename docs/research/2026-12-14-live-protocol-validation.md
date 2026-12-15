@@ -266,3 +266,63 @@ connect), not for notifications. Not needed for the companion MVP.
 - getSOSContractValue: key 0x25 (37) = SOS contact
 - getWeatherInfoValue: key 0x20 weather; key for weather2 =
   PBSmartBandCommandIdSettingKeyWeather2 (need to resolve value)
+
+## Vendor init sequence (BaseLeService.onServicesDiscovered + deviceVersion read)
+
+After BLE connect + service discovery + reading the firmware-revision char, the
+stock app fires this exact command order:
+
+1. `syncTime` — sent TWICE (SDKCmdMannager.synchronTime() twice in a row)
+2. `0x1A/0x0C` — query classic BT name code
+3. `setLanguage(locale)` — group 0x12 key 0x15
+4. `phoneType` — group 0x12 key 0xFF
+5. `0x1A/0x0F` — query temperature unit
+6. `0x1A/0x10` — query hardware info
+7. `0x1A/0x11` — query target sport time
+8. `0x1A/0x14` — query product info
+9. `setUinfoValue` — write user profile (group 0x12 key 0x04)
+10. `setStepValue` — write step goal (group 0x12 key 0x03)
+11. `getSportKeyDayGet(true)` — request day-summary realtime data
+12. `0x1A/0x0A` — query classic MAC → **3s later bonds BR/EDR**
+
+Then, if feature bit 14 (show_clock_dial) is set: read dial-clock info.
+
+Also on connect: battery read + battery-notify enable + real-time-step enable
+(`getTurnOnRealTimeStep`) are fired when the battery char is first read.
+
+`pair()` is written as the very first command during service setup with the
+Chinese comment "android bluetooth no-pairing" — confirming no LE bonding.
+
+## Software revision = feature bitmap (27 chars, one per feature)
+
+From BaseLeService parsing of deviceFunctionUUID — positions are decimal digit
+characters, each feature 0/1 (or small int):
+
+| pos | feature |
+|-----|---------|
+| 0 | show_ota |
+| 1 | show_battery |
+| 2 | show_heart |
+| 3 | show_blood |
+| 4 | show_spo |
+| 5 | show_sleep |
+| 7 | show_distance |
+| 8 | show_wxsport |
+| 9 | show_voice |
+| 10 | default_open_call |
+| 11 | show_syncontract (contacts sync) |
+| 12 | show_temp |
+| 13 | show_weather |
+| 14 | show_clock_dial (custom watchfaces!) |
+| 15 | show_more_notifi |
+| 16 | show_adv |
+
+Positions 6 and 17-26 are used by newer firmware for additional features.
+
+## getReturnAck — the phone also ACKs the watch
+
+`SendData.getReturnAck(group, key2bytes)` builds `DC 00 05 <group> 01 <k0> <k1> 01`
+— matching the observed 0xDC frame shape. ACKs are bidirectional: the watch
+ACKs phone commands AND the phone must ACK certain watch-initiated frames
+(e.g. sports data chunks, per Gadgetbridge sendAck usage). This explains the
+`1` status byte and the echo fields.
