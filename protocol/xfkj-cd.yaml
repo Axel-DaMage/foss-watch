@@ -213,6 +213,16 @@ push_switch_write:            # group 0x12 key 0x07 — per-app notification tog
     when the 1A/04 readback length proves the watch supports them. After
     factory reset switches may default OFF — verify with 1A/04 readback.
 
+phone_call_push:              # group 0x12 key 0x11 — vendor NotifyService
+  payload: "[state(1), 0x00] + UTF-8 caller name/number"
+  states:
+    0: ended                  # payload is just [0x00, 0x00]
+    1: incoming
+    2: missed_cancelled
+  notes: >
+    Two-byte prefix, not three. Gadgetbridge uses [state,0,0]; the vendor
+    app (NotifyService case CALL) emits [state,0]+utf8.
+
 watchface_transfer:   # group 0x1F / 0x20
   chunk_size_default: 200
   chunk_size_reduced: 120     # when dial info config bit1 set

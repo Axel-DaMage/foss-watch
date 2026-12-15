@@ -531,20 +531,20 @@ NOTIFICATION_APP_IDS = {
 
 
 def call_state_push(state: int, display_name_or_number: str = "") -> bytes:
-    """Encode a phone-call push payload.
+    """Encode a phone-call push payload (key 0x11).
 
-    Incoming-call layout (cross-validated with Gadgetbridge): [state, 0, 0] +
-    UTF-8 name + space + UTF-8 number + space. Ending the call is state 0 with
-    an otherwise empty payload.
+    Vendor layout (NotifyService case CALL): [state, 0x00] + UTF-8 caller —
+    a TWO-byte prefix, unlike Gadgetbridge's three-byte variant. States:
+    1 = incoming, 2 = missed/cancelled, 0 = ended.
     """
     if not 0 <= state <= 0xFF:
         raise ValueError("state must fit in one byte")
-    return phone_call_push(bytes([state, 0, 0]) + display_name_or_number.encode("utf-8"))
+    return phone_call_push(bytes([state, 0]) + display_name_or_number.encode("utf-8"))
 
 
 def call_end_push() -> bytes:
-    """Encode the call-ended push: single zero byte, per the Gadgetbridge source."""
-    return phone_call_push(b"\x00")
+    """Encode the call-ended push: [0x00, 0x00] per the vendor source."""
+    return phone_call_push(b"\x00\x00")
 
 
 def parse_hr_measurement(frame_payload: bytes) -> dict:

@@ -347,3 +347,13 @@ class TestPushSwitches:
         states = bytes([1] * 20)
         pkt = xfkj_cd.XfkjCdPacket.decode(xfkj_cd.enable_push_categories(states))
         assert pkt.payload == states
+
+    def test_call_state_push_two_byte_prefix(self):
+        pkt = xfkj_cd.XfkjCdPacket.decode(xfkj_cd.call_state_push(1, "Axel"))
+        assert pkt.key == 0x11
+        assert pkt.payload == bytes([1, 0]) + b"Axel"
+
+    def test_call_end_push(self):
+        pkt = xfkj_cd.XfkjCdPacket.decode(xfkj_cd.call_end_push())
+        assert pkt.key == 0x11
+        assert pkt.payload == b"\x00\x00"
