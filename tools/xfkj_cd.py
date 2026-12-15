@@ -558,6 +558,55 @@ def file_finish_frame() -> bytes:
     return encode_command(GROUP_FILE_SEND, 0x03)
 
 
+@dataclass(frozen=True, slots=True)
+class ScheduleState:
+    """Decoded [enabled, start_minutes, end_minutes] schedule payload."""
+
+    enabled: bool
+    start_minutes: int
+    end_minutes: int
+
+    @classmethod
+    def decode(cls, payload: bytes) -> "ScheduleState":
+        if len(payload) != 5:
+            raise ValueError(f"schedule payloads are 5 bytes, got {len(payload)}")
+        return cls(
+            enabled=payload[0] != 0,
+            start_minutes=int.from_bytes(payload[1:3], "big"),
+            end_minutes=int.from_bytes(payload[3:5], "big"),
+        )
+
+    def window_hhmm(self) -> str:
+        return f"{self.start_minutes // 60:02d}:{self.start_minutes % 60:02d}-{self.end_minutes // 60:02d}:{self.end_minutes % 60:02d}"
+
+
+def parse_dial_info(payload: bytes) -> dict:
+    """Decode the dial-info response (group 0x20 key 0x02).
+
+    Live capture on LJ737(D): [u16 prefix][w16BE][h16BE] then length-prefixed
+    strings (LCD name "P36", board tag "LJ736") and a binary tail.
+    """
+    if len(payload) < 7:
+        raise ValueError("dial-info payload too short")
+    width = int.from_bytes(payload[2:4], "big")
+    height = int.from_bytes(payload[4:6], "big")
+    strings = []
+    pos = 6
+    while pos < len(payload):
+        size = payload[pos]
+        if size == 0 or pos + 1 + size > len(payload):
+            break
+        strings.append(payload[pos + 1 : pos + 1 + size].decode("ascii", errors="replace"))
+        pos += 1 + size
+    return {
+        "width": width,
+        "height": height,
+        "strings": strings,
+        "tail": payload[pos:].hex(),
+        "raw": payload.hex(),
+    }
+
+
 def parse_status_code(packet_or_frame: XfkjCdPacket | bytes) -> int:
     """Parse the common dial/file status response code from a 0xCD frame/payload.
 

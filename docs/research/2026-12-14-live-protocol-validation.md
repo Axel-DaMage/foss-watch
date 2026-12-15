@@ -130,3 +130,53 @@ extracted, no code copied). Key outcomes:
    but still expected to be AVRCP-only on this audio-capable board.
 6. `CMD_GROUP_BIND` in GB is `0x14` (unbind=0x00) — distinct from the `0x13`
    short-bind we validated; both exist in the protocol.
+
+## Late-evening live session (watch in timer mode, BR/EDR toggled)
+
+### Config fingerprint — 0x1A query responses (all ACKed, decoded)
+
+| Key | Meaning | Live payload | Decoded |
+|-----|---------|--------------|---------|
+| 0x01 | config word | `99550821` | 4-byte bitmap (const) |
+| 0x03 | long-sit | `0000140004081600` | disabled; threshold-index 4? start 08:00 end 22:00 (0x16=22h) |
+| 0x06 | vibrations | `0000000100000001` | 8 bytes, two categories ON |
+| 0x07 | raise-to-wake | `0001e00528` | **disabled**; window 08:00-22:00 |
+| 0x09 | DND | `00052801e0` | **disabled**; window 22:00-08:00 |
+| 0x0D | contacts | `0008` | 8 slots |
+| 0x14 | fw code | `07"YZL3252" 03"P36" + 10xu16` | TLV + version table |
+| 0x02/0x08/0x0C/0x0F/0x10 | — | ACK only, no data | keys may need different query group |
+
+Schedule responses use the same 5-byte `[enabled, start_min16, end_min16]`
+layout as the write commands — `ScheduleState` decoder added to xfkj_cd.py.
+
+### Group 0x17 (MSG_PUSH_SWITCH) confirmed live
+
+All probed keys (0x00, 0x01, 0x02) returned `0xDC` ACKs — the group exists and
+accepts writes. Its role in enabling notification display is still unknown;
+sending it did not make a notification appear.
+
+### Notification display — status
+
+ACK'd reliably every time (echo_len matches request size). Never displayed.
+New hypothesis from this session: **the watch was in timer/stopwatch mode the
+whole time — notification popups may be suppressed during activity/timer
+screens**. Must retest from watchface home screen. Classic-link gate remains
+the alternative suspect (upstream GB issue documents identical symptom).
+
+### 4a02 / 6e400004 probes
+
+Three write patterns to `4a02` (0x00, 0x01, RCSP-target-info) and a write to
+`6e400004`: zero responses, zero notifies. `4a02` emitted one empty notify
+after pair in a previous session only. Both channels appear dormant until
+some external trigger.
+
+### BR/EDR state notes
+
+- `pair` while LE-connected → LE SMP pairing attempt → `AuthenticationFailed`
+  (watch rejects LE bonding outright — expected, no-pairing design).
+- `ConnectProfile` with classic profile UUIDs → `br-connection-page-timeout`
+  (A2DP sink) / `ProfileUnavailable` (HFP/AVRCP). The watch does not answer
+  BR/EDR pages in this state — classic side is non-pageable when it already
+  holds (or recently held) an LE link, or outside a pairing window.
+- A transient `0000e7fe` UUID appeared in BlueZ's merged device object after
+  the failed pair — artifact of SDP merging, NOT a real LE service.

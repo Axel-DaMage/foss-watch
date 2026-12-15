@@ -226,3 +226,25 @@ class TestOtherHelpers:
     def test_wear_location(self):
         assert XfkjCdPacket.decode(xfkj_cd.wear_location(False)).payload == b"\x00"
         assert XfkjCdPacket.decode(xfkj_cd.wear_location(True)).payload == b"\x01"
+
+
+class TestResponseParsers:
+    def test_schedule_state_decode_live_capture(self):
+        # live: 1A/09 DND response payload 00 0528 01e0 -> off, 22:00-08:00
+        s = xfkj_cd.ScheduleState.decode(bytes.fromhex("00052801e0"))
+        assert not s.enabled
+        assert s.start_minutes == 22 * 60
+        assert s.end_minutes == 8 * 60
+        assert s.window_hhmm() == "22:00-08:00"
+
+    def test_schedule_state_rejects_wrong_length(self):
+        with pytest.raises(ValueError):
+            xfkj_cd.ScheduleState.decode(b"\x00" * 4)
+
+    def test_parse_dial_info_live_capture(self):
+        # live LJ737(D) dial-info response payload
+        payload = bytes.fromhex("000000f0012803503336054c4a3733360002fffe0100000000")
+        info = xfkj_cd.parse_dial_info(payload)
+        assert info["width"] == 240
+        assert info["height"] == 296
+        assert info["strings"] == ["P36", "LJ736"]
