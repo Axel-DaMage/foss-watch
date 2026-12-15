@@ -424,19 +424,20 @@ def user_data(
     return encode_command(GROUP_SETTING, 0x04, packed.to_bytes(4, "big"))
 
 
-def alarm(moment: datetime, repetition: int = 0) -> bytes:
+def alarm(moment: datetime, repetition: int = 0, slot: int = 0) -> bytes:
     """One 5-byte packed alarm entry (key 0x02); concatenate up to 8 entries.
 
-    Layout (big-endian u40): repetition bits0-13 are split by a forced enable
-    bit11, minute bits14-19, hour 20-24, day 25-29, month 30-33, year-2000
-    bits34-39. Only enabled alarms are serialized; send a single 5-byte frame
-    per alarm slot the stock app manages.
+    Vendor layout (getSetAlarmValue, big-endian u40): weekday-mask bits0-6,
+    slot-number bits11-13, minute bits14-19, hour bits20-24, day bits25-29,
+    month bits30-33, year-2000 bits34-39. Bits 7-10 unused.
     """
-    if not 0 <= repetition <= 0x3FF:
-        raise ValueError("repetition bitmask must fit in 10 bits")
+    if not 0 <= repetition <= 0x7F:
+        raise ValueError("repetition weekday mask must fit in 7 bits")
+    if not 0 <= slot <= 7:
+        raise ValueError("slot must be 0-7")
     packed = (
         repetition
-        | (1 << 11)
+        | (slot << 11)
         | ((moment.minute & 0x3F) << 14)
         | ((moment.hour & 0x1F) << 20)
         | ((moment.day & 0x1F) << 25)

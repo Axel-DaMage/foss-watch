@@ -326,3 +326,53 @@ Positions 6 and 17-26 are used by newer firmware for additional features.
 ACKs phone commands AND the phone must ACK certain watch-initiated frames
 (e.g. sports data chunks, per Gadgetbridge sendAck usage). This explains the
 `1` status byte and the echo fields.
+
+## Complete vendor command table (SendData.java full extraction)
+
+Short-form frames `CD 00 02 <group> <key>` (no version/payload-len):
+- `CD 00 02 13 01` = bind (getIsBingding true); `CD 00 02 14 01` = unbind
+- `CD 00 02 18 01` = dump ALL settings + reminders (getDeviceSetInfo 1)
+- `CD 00 02 19 01` = read alarm data from device (getDeviceSetInfo 2)
+- `CD 00 02 1D 01` = factory reset (getResetDevice) — DANGEROUS
+
+Group 0x12 keys (getProtocol standard frames):
+- 0x01 time-sync packed u32BE — matches ours exactly
+- 0x02 alarms: 5-byte u40 entries = weekday_mask(0-6) | slot_num(11-13) |
+  minute(14-19) | hour(20-24) | day(25-29) | month(30-33) | year-2000(34-39)
+- 0x03 step goal u32BE
+- 0x04 user info u32BE bitfield — matches ours
+- 0x05 long-sit: [siesta,open,threshHi,threshLo,type,startH,endH,repeat7bit]
+- 0x06 hand side (0=left 1=right)
+- 0x07 push switches — adaptive 11..20 bytes
+- 0x08 watch remind: [shock,bright,sleep,heart]
+- 0x09 bright screen / 0x0F sleep switch / 0x14 DND — all [status,u16BE start
+  minutes,u16BE end minutes] — matches our _schedule_payload
+- 0x0B find-me, 0x0C camera toggle, 0x0D/0x0E hr/bp receive, 0x18/0x1A ECG toggles
+- 0x11 call push [state,0]+utf8 — 0x12 msg push [icon,0,0]+utf8
+- 0x13 sync contacts utf8("name_number"), 0x17 delete contacts, 0x25 SOS contact
+- 0x15 language code
+- 0x16 heart-auto [status,sleep_assist,freq u16BE,start u16BE,end u16BE]
+- 0x19 enter OTA mode (no payload) — DANGEROUS
+- 0x20 weather [min,max,cond,unit] / 0x28 weather2 multi-day
+- 0x21 temp unit write
+- 0x22 sport-time target u16BE / 0x23 stand target u8
+- 0x24 measurement receive toggles [type(hr=0,bp=1,spo2=2),enable]
+- 0xFE trigger HR measurement [0x01]
+- 0xFF phone type [0x01]
+
+Group 0x15 keys:
+- 0x01 sport data request toggle
+- 0x06 real-time step toggle
+- 0x0D day summary request
+
+Group 0x1C watch->phone keys (DeviceControlApp):
+- 0x02 camera shutter, 0x03 enter camera, 0x04 exit camera
+- 0x05/0x08 exit HR measure, 0x06 exit BP measure
+- 0x07 hangup, 0x09 answer
+- 0x0A prev track, 0x0B play/pause, 0x0C next track
+- 0x0D exit SpO2, 0x0E stop find-phone
+- 0x0F query recent sleep (phone replies sleep result)
+- 0x10 request timestamp (phone replies 0x1C/0x10 with epoch+tz)
+
+Phone-side ack for every received 0xCD frame:
+`DC 00 05 <group> 01 <total_frame_len u16BE> 01` — REQUIRED for sync to proceed.
