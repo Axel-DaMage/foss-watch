@@ -196,7 +196,7 @@ class TestUserData:
 
 class TestAlarm:
     def test_five_byte_entry(self):
-        pkt = XfkjCdPacket.decode(xfkj_cd.alarm(datetime(2026, 12, 15, 7, 30), repetition=0x3E))
+        pkt = XfkjCdPacket.decode(xfkj_cd.alarm(datetime(2026, 12, 15, 7, 30), repetition=0x3E, slot=2))
         assert pkt.key == 0x02
         assert len(pkt.payload) == 5
         packed = int.from_bytes(pkt.payload, "big")
@@ -205,8 +205,8 @@ class TestAlarm:
         assert (packed >> 25) & 0x1F == 15
         assert (packed >> 30) & 0x0F == 12
         assert (packed >> 34) & 0x3F == 26
-        assert (packed >> 11) & 1 == 1
-        assert packed & 0x7FF == 0x3E  # repetition occupies bits0-10 below the enable bit11
+        assert (packed >> 11) & 0x7 == 2  # slot index occupies bits11-13
+        assert packed & 0x7F == 0x3E  # weekday mask in bits0-6
 
 
 class TestOtherHelpers:
