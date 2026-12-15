@@ -213,6 +213,29 @@ push_switch_write:            # group 0x12 key 0x07 — per-app notification tog
     when the 1A/04 readback length proves the watch supports them. After
     factory reset switches may default OFF — verify with 1A/04 readback.
 
+weather:                      # group 0x12 key 0x20 — simple current weather
+  payload: "[min_temp i8, max_temp i8, condition_code u8, unit u8]  unit 0=C 1=F"
+
+weather2:                     # group 0x12 key 0x28 — multi-day forecast (vendor WeatherProxy)
+  header: "[cityLen u8][utf8 city name][dayCount u8]"
+  per_day_entry:
+    date: "u32BE as yyyyMMdd integer (e.g. 20261214)"
+    day_of_week: "u8 (Calendar.DAY_OF_WEEK)"
+    tmp_min: "i8"
+    tmp_max: "i8"
+    cond_code_day: "u8"
+    cond_code_night: "u8"
+    temp_unit: "u8 (0=C 1=F)"
+    uv_index: "u8"
+    humidity: "u8"
+    visibility: "u8"
+    wind_speed_day: "u8"
+    wind_speed_night: "u8"
+    precip: "u8 (float truncated to byte)"
+    sunrise: "u16BE minutes since midnight"
+    sunset: "u16BE minutes since midnight"
+  notes: "Temps converted to Fahrenheit when unit=1. 17 bytes per day entry."
+
 phone_call_push:              # group 0x12 key 0x11 — vendor NotifyService
   payload: "[state(1), 0x00] + UTF-8 caller name/number"
   states:
