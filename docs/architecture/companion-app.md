@@ -101,3 +101,51 @@ first HCI capture lands. Target: Moto G86 Power 5G, stock Android 16, no root.
 - DT78-App-Android (MIT, local copy) — NLS/FGS/boot patterns
 - Meshtastic-Android — production Kable+CDM+Compose
 - BPM-Coach — clean-room LaxasFit frame parser (frame reassembly patterns)
+
+## Vendor-verified corrections (jadx-doufit source extraction, 2026-12-14)
+
+### Phone-side ACKs are MANDATORY
+Every 0xCD data frame the watch sends must be answered with
+`DC 00 05 <group> 01 <total_frame_len u16BE> 01`
+(SendData.getReturnAck). Without this, multi-packet transfers (history sync,
+sports data) stall. Implement as `build_ack_for()` in the transport layer —
+auto-ACK inside the frame pump, not at each call site.
+
+### Real init order (from BaseLeService.onServicesDiscovered)
+pair → read battery + enable battery notify + real-time-step → read fw-rev →
+**syncTime ×2** → query 1A/0C (classic name code) → setLanguage → phoneType →
+query 1A/0F,1A/10,1A/11,1A/14 → write user-info → write step-goal →
+day-summary request → **query 1A/0A (classic MAC)** → ~3s later the app bonds
+the BR/EDR side of the SAME MAC via createBond.
+
+### Classic bond is app-initiated, not user-initiated
+The stock app triggers `checkAndBondDeviceBR(classicMac)` automatically 3s
+after the 1A/0A response. The watch likely opens its bonding window in
+response to the BLE handshake — which is why our PC-side pairing attempts
+outside that window were rejected. The companion must replicate: query MAC,
+delay ~3s, call `BluetoothDevice.createBond()` (the companion-app flow needs
+BLUETOOTH_CONNECT; user sees a one-time pairing dialog).
+
+### Push-switch write is adaptive
+0x12/0x07 payload = one byte per app slot (20-slot order documented in
+protocol yaml). Vendor always sends 11 slots, then appends 12-20 ONLY if the
+1A/04 readback length proves support. After factory reset, switches default
+per firmware — companion must query 1A/04 at init, save the slot count, and
+write the matching-length payload.
+
+### Call push uses 2-byte prefix
+Vendor NotifyService sends `[state,0]+utf8(caller)` under key 0x11
+(1=incoming, 2=missed/cancelled, 0=ended as bare [0,0]). Our earlier
+3-byte GB variant was corrected in tools/xfkj_cd.call_state_push.
+
+### Music keys confirmed BLE-side
+Group 0x1C keys 0x0A/0x0B/0x0C map to MusicControl.lastMusic/playOrPause/
+nexMusic in vendor code — the watch CAN emit media control over BLE.
+Whether our unit's music menu also requires AVRCP to appear is still an open
+device-side question; dedupe rule stands.
+
+### Format-string readback keys (1A/0x)
+- 0x10 hardware info: `[ledLen][utf8 led][gsLen][utf8 gsensor][hrLen][utf8 heart]`
+- 0x13 classic BT name: `[u8][utf8 name]` — the BR/EDR advertised name
+- 0x0C classic name code: decimal integer
+- 0x04 push switches: 00/01 per slot, count = watch capacity
