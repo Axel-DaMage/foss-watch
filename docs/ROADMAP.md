@@ -13,8 +13,8 @@
 
 - [x] GATT service/characteristic inventory — 7 services captured live
 - [x] Compared: XFKJ/FitPro UART + JieLi RCSP ae00 + Tencent fee7 + unknown 3802 — see live-protocol-validation
-- [~] Decoded live: time sync, battery (0x180F), find-watch (vibrates), dial/info queries — notification display gated, music control open (AVRCP hypothesis), health sync unexplored
-- [x] tools/xfkj_cd.py encoder/decoder + XfkjDcAck + Reassembler, 25 tests passing
+- [~] Decoded live: time sync, battery (0x180F), find-watch (vibrates), dial/info queries, push-switch map, day-summary fetch, vendor init choreography + classic-bond flow — notification display still gated (issue #1), music keys confirmed BLE 0x1C vendor-side (issue #2), health sync parsers implemented
+- [x] tools/xfkj_cd.py encoder/decoder + XfkjDcAck + Reassembler + phone-side ack builder + sport/sleep/hr-history parsers, 64 tests passing
 - [x] tools/ble_probe.py scan/services/listen/fingerprint/write with connect_le dual-mode workaround — validated live
 
 ## Phase 2 — Open Android companion MVP
