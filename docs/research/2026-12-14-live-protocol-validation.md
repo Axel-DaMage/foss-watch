@@ -191,3 +191,78 @@ photo), and chunks carry 202 data bytes. The font binary is the only missing
 asset — extraction guide in docs/guides/watchface-font-extraction.md.
 openwatch-LY736D warns of an unresolved black-render edge case needing one
 more live-capture comparison.
+
+## Vendor source extraction (jadx-doufit, xfkj.fitpro.*) — MAJOR findings
+
+### Classic-link bonding choreography (resolves architecture question)
+
+`BaseReceiveData.SetInfoByKey()` — when the watch answers query key `0x1A/0x0A`
+with its MAC, the stock app saves it as `classicMac` and 3 SECONDS LATER calls
+`BRConnectUtils.startBondBR()`, which bonds the BR/EDR side of the same MAC
+via `BleUtils.checkAndBondDeviceBR()`. So the stock flow is:
+
+1. BLE connect + service discovery
+2. App-init handshake (pair, time sync, etc.)
+3. Query `0x1A/0x0A` → watch replies with its own MAC
+4. App bonds BR/EDR to that same MAC (system pairing dialog may appear once)
+5. From then on, watch considers the phone "fully connected" — BLE for data,
+   BR/EDR for audio/calls/AVRCP
+
+This explains why notifications don't display for us: we never completed the
+classic bond. The watch very likely gates message display (and music control)
+on the classic link state. PC-side bonding failed because the watch only
+accepts BR/EDR pairing in a window — possibly triggered by having an active
+BLE link plus having recently answered the MAC query, or the bond must be
+initiated while the BLE link is up (the watch may use the BLE link presence
+as the authorization signal for the classic bond).
+
+### 0x1A query-response key map (from vendor BaseReceiveData)
+
+| key | meaning |
+|-----|---------|
+| 0x01 | user info |
+| 0x02 | steps target |
+| 0x03 | long-sit settings |
+| 0x04 | **push switch states** (per-app notification toggles, up to 20 bytes) |
+| 0x05 | sleep switch |
+| 0x06 | switch set |
+| 0x07 | bright screen (raise-to-wake) |
+| 0x08 | heart-rate auto |
+| 0x09 | DND |
+| 0x0A | MAC (triggers classic bonding in stock app) |
+| 0x0C | classic name code |
+| 0x0D | contract number info |
+| 0x0E | broadcast (what=14) |
+| 0x0F | temperature unit |
+| 0x10 | hardware info (parseHardInfo: led name etc.) |
+| 0x11 | target sport time |
+| 0x12 | target stand |
+| 0x13 | **classic bluetooth NAME** — the name the watch advertises on BR/EDR |
+| 0x14 | product pic info |
+
+CRITICAL: we never queried 0x04 (push switches) live! If the per-app switches
+are off by default after factory reset, notifications ACK but don't display.
+Next session must query 0x1A/0x04 and 0x1A/0x13 (classic name).
+
+### Notification push — vendor format identical to ours
+
+`SendData.getSendPushRemindValue(1, payload)` → group 0x12 key 0x12,
+payload `[icon, 0, 0] + utf8(text)`. Byte-identical to what we sent.
+Display failure is therefore NOT a payload-format issue. The gate is the
+classic bond and/or per-app push switches.
+
+### SPP channel is voice-chat only
+
+`SPPMannager` uses classic SPP for the voice-chat feature (sync user info on
+connect), not for notifications. Not needed for the companion MVP.
+
+### Other SendData constants of note
+
+- group 0x12 key 0x0B = find-me (z ? 1 : 0) — matches our find_watch
+- group 0x12 key 0x0C/0x0D/0x0E = camera-related toggles
+- group 0x15 key 0x01/0x06/0x0D = sport data requests
+- getSynContractValue: group 0x12 key 0x13 = sync contacts!
+- getDeleteContractValue: key 0x17 = delete contacts
+- getSOSContractValue: key 0x25 (37) = SOS contact
+- getWeatherInfoValue: key 0x20 weather; key for weather2 =
+  PBSmartBandCommandIdSettingKeyWeather2 (need to resolve value)
