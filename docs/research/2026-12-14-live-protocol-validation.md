@@ -108,3 +108,25 @@ replacement is less suicidal than assumed, but remains a long-term horizon.
 3. The watch stops advertising when the screen sleeps — keep it awake.
 4. After factory reset the watch accepts LE connections immediately; a stale
    bond makes it ignore unknown centrals.
+
+## Evening addendum — Gadgetbridge source cross-validation
+
+Fetched `FitProDeviceSupport.java` + `FitProConstants.java` (AGPL — facts
+extracted, no code copied). Key outcomes:
+
+1. **Our notification format is correct.** GB sends `[icon,0,0]+utf8` with
+   optional sender/subject/body concatenation. Display failure is firmware
+   gating, not format — upstream GB issue #2688 documents the same
+   "ACK-but-no-display" on some FitPro variants with no client-side fix.
+   Classic-link gate remains the prime suspect.
+2. Full stock init order extracted — includes many `0x1A` queries we now know
+   (0x0A MAC, 0x0C, 0x01, 0x0F, 0x10 HW info) plus mandatory **200ms+ write
+   spacing** (band crashes/drains otherwise). Our tooling already paces
+   slower than this.
+3. Weather format confirmed: key `0x20` payload `[minC, maxC, condition, unit]`.
+4. Complete constant table merged into `protocol/xfkj-cd.yaml` under
+   `gadgetbridge_crossref`.
+5. Music keys group `0x1C` reconfirmed: back=0x0A play/pause=0x0B fwd=0x0C —
+   but still expected to be AVRCP-only on this audio-capable board.
+6. `CMD_GROUP_BIND` in GB is `0x14` (unbind=0x00) — distinct from the `0x13`
+   short-bind we validated; both exist in the protocol.

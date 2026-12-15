@@ -257,3 +257,77 @@ unknowns:
   - algorithm 3/4 palette format, algorithm 5 (server-side LH) output format
   - whether write-path needs explicit WRITE_NO_RESPONSE on some firmware
   - actual platform of the LJ737(D) unit: any of Telink/Beken/PHY/Jieli/Realtek/OnMicro/Yichip
+
+# Constants cross-validated against Gadgetbridge FitProConstants.java (fetched
+# 2026-12-14). Gadgetbridge source is AGPL; values below are functional
+# interoperability facts, not copied code.
+gadgetbridge_crossref:
+  groups:
+    general: "0x12"
+    bind_unbind: "0x14"   # note: distinct from 0x13 short-bind frame group
+    sports_data: "0x15"
+    heartrate_settings: "0x16"
+    request_data: "0x1A"
+    receive_button_data: "0x1C"
+    band_info: "0x20"
+    reset: "0x1D"
+  group_0x12_keys:
+    set_date_time: "0x01"
+    alarm: "0x02"
+    step_goal: "0x03"
+    user_data: "0x04"
+    long_sit: "0x05"
+    set_arm: "0x06"
+    notifications_enable: "0x07   # payload 11 x 0x01"
+    device_vibrations: "0x08"
+    display_on_lift: "0x09"
+    init1_pair: "0x0A"
+    find_band: "0x0B"
+    camera: "0x0C"
+    get_hr_setting: "0x0D"
+    get_press_setting: "0x0E"
+    sleep_times: "0x0F"
+    notification_call: "0x11"
+    notification_message: "0x12"
+    dnd: "0x14"
+    language: "0x15"
+    heart_rate_measurement_toggle: "0x18"
+    weather: "0x20   # payload [min_c, max_c, condition_code, unit] unit 0=C 1=F"
+    phone_type_init3: "0xFF"
+  group_0x1a_queries:
+    steps_target: "0x02"
+    long_sit: "0x03"
+    device_vibrations: "0x06"
+    display_on_lift: "0x07"
+    auto_hr: "0x08"
+    dnd: "0x09"
+    mac: "0x0A   # validated live: echoes BLE MAC"
+    contacts: "0x0D"
+    init2: "0x0C"
+    hw_info: "0x10"
+    fw_code: "0x14   # validated live: YZL3252/P36"
+  group_0x15_sports:
+    request_day_steps_summary: "0x06"
+    request_fetch_day_steps: "0x0D"
+    rx_step_data: "0x02"
+    rx_sleep_data: "0x03"
+    rx_sports_day_data: "0x0C"
+    rx_heart_rate_data: "0x0E"
+  group_0x1c_incoming:
+    find_phone: "0x01"
+    camera_keys: "0x02/0x03/0x04"
+    media_back: "0x0A"
+    media_play_pause: "0x0B"
+    media_forward: "0x0C"
+  stock_init_order:
+    note: >
+      From Gadgetbridge initializeDevice: pair(0x12/0x0A=02), setTime,
+      query 0x1A/0x0A, query 0x1A/0x0C, language, write 0x12/0xFF=01,
+      query 0x1A/0x01, query 0x1A/0x0F, query 0x1A/0x10, band-info 0x20/0x02.
+      ~200ms minimum spacing required — band must process each command;
+      tighter pacing breaks step fetch and drains battery (upstream comment).
+  notification_payload_format: >
+    [icon, 0x00, 0x00] + utf8(sender) [+ utf8(phoneNumber)+space] +
+    utf8(subject)+space + utf8(body)+space — truncated to 250 chars total.
+    Confirmed our simpler icon+0,0+text form is structurally valid; display
+    failure on our unit is firmware gating, not format.
