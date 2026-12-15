@@ -506,10 +506,38 @@ NOTIFICATION_APP_IDS = {
 
 
 def call_state_push(state: int, display_name_or_number: str = "") -> bytes:
-    """Encode a phone-call push payload: state byte, zero byte, UTF-8 text."""
+    """Encode a phone-call push payload.
+
+    Incoming-call layout (cross-validated with Gadgetbridge): [state, 0, 0] +
+    UTF-8 name + space + UTF-8 number + space. Ending the call is state 0 with
+    an otherwise empty payload.
+    """
     if not 0 <= state <= 0xFF:
         raise ValueError("state must fit in one byte")
-    return phone_call_push(bytes([state, 0]) + display_name_or_number.encode("utf-8"))
+    return phone_call_push(bytes([state, 0, 0]) + display_name_or_number.encode("utf-8"))
+
+
+def call_end_push() -> bytes:
+    """Encode the call-ended push: single zero byte, per the Gadgetbridge source."""
+    return phone_call_push(b"\x00")
+
+
+def parse_hr_measurement(frame_payload: bytes) -> dict:
+    """Decode a heart-rate/blood-pressure/SpO2 measurement report (0x15 key 0x0E).
+
+    Byte offsets are relative to the full frame (header included), matching the
+    Gadgetbridge handler: spo2 at 13, epoch seconds u32BE at 12-15 (note the
+    overlap: spo2 shares the high byte position), pressure high/low at 17/18,
+    heart rate at 19. Kept as factual offsets despite the odd overlap.
+    """
+    if len(frame_payload) < 20:
+        raise ValueError("hr measurement too short")
+    return {
+        "heart_rate": frame_payload[19],
+        "pressure_high": frame_payload[17],
+        "pressure_low": frame_payload[18],
+        "spo2": frame_payload[13],
+    }
 
 
 def sum16(data: bytes) -> int:
